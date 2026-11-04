@@ -73,6 +73,7 @@ from .middleware import (
 from .service import DefaultServiceProvider, ServiceProvider
 from .routes.dashboard import WEB_DIR, router as dashboard_router
 from .routes.config import router as config_router
+from .routes.system import router as system_router
 from .routes.chats import router as chats_router
 from .routes.monitor import router as monitor_router
 from .routes.health import router as health_router
@@ -116,6 +117,7 @@ TAGS = [
     {"name": "Background", "description": "Background Agents: nightly memory consolidation (Memory Agent) and weekly work summaries (Task Agent), scheduled in-process; manual run triggers + scheduler status."},
     {"name": "User", "description": "Explicit username registration: a username is mapped to an opaque user_id via /user/create_user; /user/setup switches to an already-registered username. Unregistered usernames are rejected everywhere."},
     {"name": "Service", "description": "Health checks and service metadata (Phase 4.12)."},
+    {"name": "System", "description": "Privileged service operations (NebulonDB credential issuance)."},
 ]
 
 
@@ -409,6 +411,11 @@ def create_app(
         config_router,
         prefix="/api/NebulonMind/config",
         tags=["Config"],
+    )
+    app.include_router(
+        system_router,
+        prefix="/api/NebulonMind/system",
+        tags=["System"],
     )
     app.include_router(
         chats_router,
