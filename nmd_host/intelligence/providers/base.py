@@ -365,9 +365,12 @@ class BaseLLMProvider:
             try:
                 data = strategy()
                 if isinstance(data, dict):
-                    # Try to validate against schema
+                    # Validate to choose the partial-extraction fallback, but
+                    # hand back the model's own JSON dict (the
+                    # ``LLMProvider.structured`` contract).
                     try:
-                        return schema.model_validate(data)
+                        schema.model_validate(data)
+                        return data
                     except Exception:
                         # If validation fails, try to extract what we can
                         return self._extract_partial_data(data, schema)

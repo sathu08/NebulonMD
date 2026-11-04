@@ -15,7 +15,6 @@ Verifies the *semantics* documented in changes.txt:
 * graceful shutdown: provider resources are released on app exit (P1)
 """
 
-import logging
 
 import pytest
 import requests
@@ -178,6 +177,20 @@ def test_timeout_config_parsed_from_env(monkeypatch):
     assert config.connect_timeout == 2.5
     assert config.read_timeout == 12.0
     assert config.write_timeout == 60.0
+
+
+def test_legacy_env_wins_over_cfg(monkeypatch, tmp_path):
+    cfg = tmp_path / "nebulonmd.cfg"
+    cfg.write_text(
+        "[backend]\nndb_api_scheme = http\nndb_api_connect_timeout = 5\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("NEBULONMD_CONFIG", str(cfg))
+    monkeypatch.setenv("NEBULONDB_API_SCHEME", "https")
+    monkeypatch.setenv("NEBULONDB_API_CONNECT_TIMEOUT", "2.5")
+    config = NebulonDBConfig.from_env()
+    assert config.scheme == "https"
+    assert config.connect_timeout == 2.5
 
 
 # ---------------------------------------------------------------------- #

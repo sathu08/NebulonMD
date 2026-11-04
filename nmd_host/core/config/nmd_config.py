@@ -17,7 +17,7 @@ from nmd_host.utils.constants import (
     NEBULONDB_API_HOST_DEFAULT,
     NEBULONDB_API_PORT_DEFAULT,
 )
-from .env import _SECRET_KEYS, _repo_root
+from .env import _SECRET_KEYS, _default_cfg_path
 from .settings import SETTINGS_GROUPS, WEB_DIR, _coerce_typed
 
 __all__ = ["NMDConfig"]
@@ -41,11 +41,7 @@ class NMDConfig:
                 resolves ``NEBULONMD_HOME`` (falling back to the repository
                 root derived from this file) and reads ``nebulonmd.cfg``.
         """
-        if config_path is None:
-            nmd_home = os.environ.get("NEBULONMD_HOME", _repo_root())
-            config_path = Path(nmd_home) / "nebulonmd.cfg"
-        else:
-            config_path = Path(config_path)
+        config_path = _default_cfg_path() if config_path is None else Path(config_path)
 
         self.config_path = config_path.resolve()
         if not self.config_path.exists():

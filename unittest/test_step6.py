@@ -389,6 +389,10 @@ def test_agent_chat_returns_502_on_typed_llm_failure(monkeypatch):
     monkeypatch.setattr(
         "nmd_host.intelligence.providers.provider_from_env", lambda: _BoomLLM()
     )
+    monkeypatch.setattr(
+        "nmd_host.intelligence.providers.provider_from_env_with_model",
+        lambda *a, **k: _BoomLLM(),
+    )
     with TestClient(_app()) as client:
         resp = client.post(
             "/api/NebulonMind/agent/chat",

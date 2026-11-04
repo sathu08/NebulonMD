@@ -34,7 +34,7 @@ def _runtime(llm, user_id="user_001"):
     from nmd_host.agent import build_memory_toolkit
 
     tools = build_memory_toolkit(bundle.repository, bundle.manager, user_id)
-    return AgentRuntime(llm, tools, AgentConfig(max_turns=3))
+    return AgentRuntime(llm, tools, AgentConfig(max_turns=3, router_enabled=False))
 
 
 def test_direct_answer_trace_has_llm_span_and_total():
@@ -84,7 +84,9 @@ def test_recall_trace_records_tool_and_memory_count():
         ]
     )
     tools = build_memory_toolkit(bundle.repository, bundle.manager, "user_001")
-    runtime = AgentRuntime(llm, tools, AgentConfig(max_turns=3))
+    runtime = AgentRuntime(
+        llm, tools, AgentConfig(max_turns=3, router_enabled=False)
+    )
     result = runtime.chat("Do you know my name?")
     assert result.trace.recall is not None
     assert result.trace.recall.query == "my name"
@@ -106,8 +108,13 @@ def test_trace_id_stable_when_passed_in():
 @pytest.fixture
 def app_with_llm(monkeypatch):
     fake = FakeLLM(["That is all I know."])
+    monkeypatch.setenv("NMD_AGENT_ROUTER", "0")
     monkeypatch.setattr(
         "nmd_host.intelligence.providers.provider_from_env", lambda: fake
+    )
+    monkeypatch.setattr(
+        "nmd_host.intelligence.providers.provider_from_env_with_model",
+        lambda *a, **k: fake,
     )
     provider = InMemoryServiceProvider()
     provider.create_user("user_001")

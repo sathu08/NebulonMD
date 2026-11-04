@@ -34,7 +34,9 @@ def _runtime(llm, user_id="user_001"):
     provider.create_user(user_id)
     bundle = provider.bundle(user_id)
     tools = build_memory_toolkit(bundle.repository, bundle.manager, user_id)
-    return AgentRuntime(llm, tools, AgentConfig(max_turns=3)), provider
+    return AgentRuntime(
+        llm, tools, AgentConfig(max_turns=3, router_enabled=False)
+    ), provider
 
 
 # ---------------------------------------------------------------------- #
@@ -156,8 +158,8 @@ def test_remember_rejects_empty_text():
 @pytest.fixture
 def app_with_llm(monkeypatch):
     fake = FakeLLM(["That is all I know."])
-    from nmd_host.api import server as server_module
 
+    monkeypatch.setenv("NMD_AGENT_ROUTER", "0")
     monkeypatch.setattr(
         "nmd_host.intelligence.providers.provider_from_env", lambda: fake
     )

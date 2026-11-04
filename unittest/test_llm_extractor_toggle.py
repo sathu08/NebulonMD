@@ -18,7 +18,7 @@ from nmd_host.core.models import RetentionPolicy
 from nmd_host.intelligence.converter import candidate_to_memory
 from nmd_host.intelligence.llm_extractor import LLMExtractor
 from nmd_host.intelligence.providers import LLMProviderError
-from nmd_host.intelligence.schemas import Conversation, MemoryCandidate, MemoryCategory
+from nmd_host.intelligence.schemas import MemoryCandidate, MemoryCategory
 
 THIRD_PERSON_FACT = "NebulonMind is built on NebulonDB."
 
@@ -198,7 +198,7 @@ def test_toggle_on_empty_llm_payload_falls_back_to_rules(monkeypatch):
 
 def test_toggle_on_remember_tool_uses_llm_extractor(monkeypatch):
     from nmd_host.agent.tools import build_memory_toolkit
-    from nmd_host.agent import AgentRuntime
+    from nmd_host.agent import AgentConfig, AgentRuntime
     from nmd_host.intelligence import providers as providers_module
 
     monkeypatch.setattr(
@@ -223,6 +223,7 @@ def test_toggle_on_remember_tool_uses_llm_extractor(monkeypatch):
             "user_001",
             extractor=LLMExtractor(StubProvider(_payload())),
         ),
+        AgentConfig(router_enabled=False),
     )
     result = runtime.chat("Remember: " + THIRD_PERSON_FACT)
     assert result.tool_calls and result.tool_calls[0].tool == "remember"

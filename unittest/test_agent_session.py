@@ -231,6 +231,10 @@ def test_chat_with_session_persists_transcript_and_continues(monkeypatch):
     monkeypatch.setattr(
         "nmd_host.intelligence.providers.provider_from_env", lambda: fake
     )
+    monkeypatch.setattr(
+        "nmd_host.intelligence.providers.provider_from_env_with_model",
+        lambda *a, **k: fake,
+    )
     with TestClient(_app()[0]) as client:
         session_id = client.post(
             "/api/NebulonMind/agent/session", params={"user_id": "user_001"}
@@ -268,6 +272,10 @@ def test_chat_with_unknown_session_is_stateless(monkeypatch):
     fake = _ScriptedLLM(["lonely answer."])
     monkeypatch.setattr(
         "nmd_host.intelligence.providers.provider_from_env", lambda: fake
+    )
+    monkeypatch.setattr(
+        "nmd_host.intelligence.providers.provider_from_env_with_model",
+        lambda *a, **k: fake,
     )
     with TestClient(_app()[0]) as client:
         resp = client.post(

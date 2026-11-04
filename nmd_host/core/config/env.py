@@ -126,7 +126,31 @@ def _default_env_path() -> Path:
 
 
 def _default_cfg_path() -> Path:
+    override = os.environ.get("NEBULONMD_CONFIG")
+    if override:
+        return Path(override).expanduser().resolve()
     return _nmd_home() / "nebulonmd.cfg"
+
+
+# New short env names and their legacy equivalents. ``_load_cfg`` must not
+# seed a cfg value under the short name when the operator already set *any*
+# of the equivalent names — otherwise the cfg would silently beat an explicit
+# legacy env var (``NEBULONDB_API_SCHEME=https`` vs cfg ``ndb_api_scheme``).
+_ENV_ALIAS_PAIRS = (
+    ("NDB_API_", "NEBULONDB_API_"),
+    ("NMD_API_", "NEBULONDMIND_API_"),
+)
+
+
+def _env_aliases(key: str) -> tuple[str, ...]:
+    """Return legacy/equivalent names for ``key`` (empty when none exist)."""
+    aliases: list[str] = []
+    for short, legacy in _ENV_ALIAS_PAIRS:
+        if key.startswith(short):
+            aliases.append(legacy + key[len(short):])
+        elif key.startswith(legacy):
+            aliases.append(short + key[len(legacy):])
+    return tuple(aliases)
 
 
 def _load_cfg(cfg_path: Path | None = None, override: bool = False) -> bool:
@@ -136,6 +160,9 @@ def _load_cfg(cfg_path: Path | None = None, override: bool = False) -> bool:
     settings (hosts, ports, weights, sizes), while secrets (username,
     password, API keys) stay in ``.env`` / the process environment and are
     never read from the cfg.
+
+    Precedence: an explicitly-set environment variable always wins, including
+    when it was set under a legacy alias (``NEBULONDB_API_*`` vs ``NDB_API_*``).
     """
     cfg_file = cfg_path or _default_cfg_path()
     if not cfg_file.exists():
@@ -152,7 +179,10 @@ def _load_cfg(cfg_path: Path | None = None, override: bool = False) -> bool:
             if key in _SECRET_KEYS:
                 continue
             value = value.strip()
-            if override or os.environ.get(key) is None:
+            explicitly_set = key in os.environ or any(
+                alias in os.environ for alias in _env_aliases(key)
+            )
+            if override or not explicitly_set:
                 os.environ[key] = value
                 loaded = True
     return loaded
