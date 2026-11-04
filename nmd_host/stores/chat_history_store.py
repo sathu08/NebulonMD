@@ -143,6 +143,7 @@ class ChatHistoryStore:
         self._user_id = user_id
         self._username = username or user_id
         self._segment = f"user_{user_id}"
+        self._corpus_ready = False
 
     @property
     def segment(self) -> str:
@@ -206,7 +207,7 @@ class ChatHistoryStore:
             chats.append(
                 {
                     "id": cid,
-                    "user": str(header.get("user") or self._username),
+                    "user": self._username,
                     "title": str(header.get("title") or "Untitled chat"),
                     "createdAt": int(header.get("createdAt") or 0),
                     "updatedAt": int(header.get("updatedAt") or 0),
@@ -232,20 +233,26 @@ class ChatHistoryStore:
     def save(self, chat: Dict[str, Any]) -> Dict[str, Any]:
         if not isinstance(chat, dict) or not chat.get("id"):
             raise ValueError("chat payload must include {'id', 'title', 'messages'}")
-        try:
-            ensure = getattr(self._api, "ensure_corpus", None)
-            if callable(ensure):
-                ensure(self.CORPUS, "cosmos")
-        except Exception:
-            pass
-        incoming = _normalize_chat(self._username, chat, self.get(str(chat.get("id"))))
+        if not self._corpus_ready:
+            try:
+                ensure = getattr(self._api, "ensure_corpus", None)
+                if callable(ensure):
+                    ensure(self.CORPUS, "cosmos")
+                self._corpus_ready = True
+            except Exception:
+                pass
+        # One full-segment read per save: reuse it both for the existing
+        # header and the no-op check (previously fetched twice, doubling an
+        # already O(n) scan on every write).
+        current = self.get(str(chat.get("id")))
+        incoming = _normalize_chat(self._username, chat, current)
+        incoming["user"] = self._username
         cid = incoming["id"]
         deduped = _dedupe_messages(incoming["messages"])
 
         # No-op when nothing changed (same title + same turns as newest):
         # zero writes. History is append-only — every real save adds one
         # self-contained document, nothing is ever deleted here.
-        current = self.get(cid)
         if current is not None:
             cur_turns = [(m.get("role"), m.get("content"))
                          for m in (current.get("messages") or [])]
@@ -335,6 +342,7 @@ class InMemoryChatHistoryStore:
         if not isinstance(chat, dict) or not chat.get("id"):
             raise ValueError("chat payload must include {'id', 'title', 'messages'}")
         record = _normalize_chat(self._username, chat, self._chats.get(str(chat.get("id"))))
+        record["user"] = self._username
         record["messages"] = _dedupe_messages(record["messages"])
         self._chats[record["id"]] = record
         return record

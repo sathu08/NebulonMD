@@ -28,7 +28,7 @@ import hmac
 from collections import defaultdict
 from typing import Any, DefaultDict, Dict, Optional, Tuple
 
-from starlette.responses import JSONResponse, Response
+from starlette.responses import JSONResponse
 
 from .tracing import request_id_var
 

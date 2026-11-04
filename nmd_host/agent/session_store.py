@@ -23,7 +23,6 @@ import logging
 from typing import Any, Dict, List, Optional, Protocol
 
 from ..api import NebulonDBClient
-from .schemas import AgentMessage
 from .session import AgentSession
 
 logger = logging.getLogger("nmd_host.agent.session_store")

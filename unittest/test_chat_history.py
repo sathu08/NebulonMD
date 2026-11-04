@@ -169,3 +169,60 @@ def test_resave_grows_transcript_without_duplicates():
     assert [m["content"] for m in store.get("c")["messages"]] == [
         "hi", "hello", "bye",
     ]
+
+
+def test_legacy_user_field_is_normalized_to_requested_username():
+    import json
+
+    from nmd_host.stores.chat_history_store import ChatHistoryStore
+
+    class _Client:
+        def __init__(self):
+            self.payloads = []
+
+        def get_data(self, *args, **kwargs):
+            return []
+
+        def ensure_corpus(self, *args, **kwargs):
+            return None
+
+        def load_segment(self, corpus, segment, ndb_type, records=None, **kwargs):
+            self.payloads.append(records)
+            return {}
+
+    client = _Client()
+    store = ChatHistoryStore(client, "partition_1", "alice")
+    store.save({
+        "id": "c1",
+        "user": "legacy_alice",
+        "title": "legacy",
+        "messages": [{"role": "user", "content": "hi"}],
+    })
+    stored = json.loads(client.payloads[0][0]["text"])
+    assert stored["user"] == "alice"
+
+    headers = {
+        "c2": {
+            "kind": "chat",
+            "id": "c2",
+            "user": "legacy_alice",
+            "title": "old",
+            "messages": [],
+        }
+    }
+    chats = store._assemble(headers, {}, {})
+    assert chats[0]["user"] == "alice"
+
+
+def test_in_memory_store_normalizes_legacy_user():
+    from nmd_host.stores.chat_history_store import InMemoryChatHistoryStore
+
+    store = InMemoryChatHistoryStore("alice")
+    saved = store.save({
+        "id": "c1",
+        "user": "legacy_alice",
+        "messages": [{"role": "user", "content": "hi"}],
+    })
+    assert saved["user"] == "alice"
+    assert store.list()[0]["user"] == "alice"
+    assert store.get("c1")["user"] == "alice"

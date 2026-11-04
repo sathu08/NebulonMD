@@ -45,6 +45,14 @@ class AgentChatRequest(BaseModel):
     )
     session_id: Optional[str] = None
     conversation_id: Optional[str] = None
+    raw: bool = Field(
+        default=False,
+        description=(
+            "Bypass the memory agent and return a direct LLM completion. "
+            "Used by external coding agents that supply their own system "
+            "prompt and tool-call protocol."
+        ),
+    )
 
 
 class AgentToolResult(BaseModel):

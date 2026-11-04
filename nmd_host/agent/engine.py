@@ -22,7 +22,7 @@ import json
 import logging
 import re
 import time
-from typing import Dict, List, Optional
+from typing import List, Optional
 
 from nmd_host.intelligence.providers import LLMProvider
 from nmd_host.intelligence.rules import RuleBasedExtractor

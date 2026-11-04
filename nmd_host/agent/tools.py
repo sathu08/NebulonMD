@@ -16,7 +16,6 @@ from __future__ import annotations
 import logging
 from typing import Any, Optional, Protocol
 
-from ..core.models import Provenance
 from ..intelligence.bridge import MemoryIntelligence
 from ..intelligence.converter import candidate_to_memory
 from ..intelligence.extractor import MemoryExtractor

@@ -200,7 +200,7 @@ def test_get_memory_missing_404_envelope_when_user_has_none(client, provider):
 
 
 def test_update_memory_partial(client):
-    memory_id = store(client).json()["data"]["memory"]["memory_id"]
+    memory_id = store(client, text="My name is Sathya").json()["data"]["memory"]["memory_id"]
     resp = client.put(
         f"{MEMORY_URL}/{memory_id}",
         json={"status": "archived"},

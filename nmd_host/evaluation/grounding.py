@@ -105,11 +105,6 @@ def _normalize(text: Any) -> str:
     return " ".join(cleaned.split())
 
 
-def _contains(haystack: str, needle: str) -> bool:
-    needle = _normalize(needle)
-    return bool(needle) and needle in _normalize(haystack)
-
-
 def declines(answer: str) -> bool:
     """True when the answer abstains instead of making a factual claim."""
     normalized = _normalize(answer)

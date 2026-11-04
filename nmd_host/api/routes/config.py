@@ -12,7 +12,6 @@ required for a running process to fully pick up the new values.
 from __future__ import annotations
 
 import logging
-import os
 import subprocess
 import sys
 
@@ -120,7 +119,7 @@ async def restart_service() -> dict:
     home = str(_nmd_home())
     code = (
         "import time; time.sleep(6); "
-        "from nmd_host.tui.commands import restart_server; "
+        "from nmd_host.cli.commands import restart_server; "
         "restart_server()"
     )
     try:

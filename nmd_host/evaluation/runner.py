@@ -21,7 +21,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from .grounding import SUPPORTED, _DECLINE_MARKERS, grounding_verdict
+from .grounding import SUPPORTED, _DECLINE_MARKERS, _normalize, grounding_verdict
 from .metrics import summarize
 from nmd_host.agent.router import route_question
 from nmd_host.core.config import _nmd_home
@@ -46,20 +46,6 @@ REPORTS_DIR = REPO_ROOT / "evaluation_reports"
 
 # NOTE: decline/grounding language lives in ONE place (``.grounding``);
 # ``_DECLINE_MARKERS`` is re-exported here for backward-compat imports.
-
-
-def _normalize(text: Any) -> str:
-    # Normalize unicode apostrophes/quotes so Qwen/GPT outputs with
-    # U+2019 (’) match straight-quote markers like "don't".
-    cleaned = (
-        str(text or "")
-        .replace("’", "'")
-        .replace("‘", "'")
-        .replace("“", '"')
-        .replace("”", '"')
-        .lower()
-    )
-    return " ".join(cleaned.split())
 
 
 def _answer_ok(expected: str, answer: str) -> bool:

@@ -22,9 +22,7 @@ from ..core.models import (
     Memory,
     MemoryContent,
     MemoryStatus,
-    MemoryType,
     Provenance,
-    RetentionPolicy,
 )
 from ..utils.time_helpers import to_epoch as _to_epoch
 
