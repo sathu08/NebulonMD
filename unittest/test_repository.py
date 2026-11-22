@@ -72,11 +72,7 @@ def test_provenance_stamped_on_update():
     created = repo.create(make_memory("Sathya knows Python"))
     updated = repo.update(
         created.memory_id,
-        {
-            "relationships": [
-                {"source": "Sathya", "target": "Python", "relation": "HAS_SKILL"}
-            ]
-        },
+        {"relationships": [{"source": "Sathya", "target": "Python", "relation": "HAS_SKILL"}]},
     )
     assert updated.relationships[0].source_memory_id == created.memory_id
 
@@ -90,7 +86,7 @@ def test_api_repository_crud_search_relate(api_client, unique_user):
     assert created.memory_id is not None
     assert repo.get(created.memory_id).content.text == "My name is nmd001"
 
-    updated = repo.update(created.memory_id, {"content": {"text": "My name is nmd001 Kumar"}})
+    repo.update(created.memory_id, {"content": {"text": "My name is nmd001 Kumar"}})
     assert repo.get(created.memory_id).content.text == "My name is nmd001 Kumar"
 
     repo.relate(created.memory_id, "NebulonMind")

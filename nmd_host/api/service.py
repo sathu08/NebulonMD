@@ -52,9 +52,7 @@ class ServiceBundle:
     expand_fn: Optional[Callable[[str, int], List[Memory]]] = None
     relate_fn: Optional[Callable[[str, str, str], None]] = None
 
-    def recall_candidates(
-        self, query: str, top_k: int, expand: bool = False
-    ) -> List[Memory]:
+    def recall_candidates(self, query: str, top_k: int, expand: bool = False) -> List[Memory]:
         """Candidate memories for ``expand=True`` searches (graph expansion
         delegated to the provider); otherwise plain repository search."""
         if expand and self.expand_fn is not None:
@@ -130,9 +128,7 @@ class DefaultServiceProvider(ServiceProvider):
         backend_retries: int = 2,
         registry: Optional[UserRegistry] = None,
     ) -> None:
-        self._client = client or NebulonDBClient(
-            NebulonDBConfig.from_env(), backend_retries=backend_retries
-        )
+        self._client = client or NebulonDBClient(NebulonDBConfig.from_env(), backend_retries=backend_retries)
         self._registry = registry or NebulonDBUserRegistry(self._client)
         self._bundles: Dict[str, ServiceBundle] = {}
 
@@ -142,6 +138,23 @@ class DefaultServiceProvider(ServiceProvider):
     def bundle(self, username: str) -> ServiceBundle:
         user_id = self._registry.resolve(username)
         bundle = self._bundles.get(username)
+        if bundle is not None and bundle.user_id != user_id:
+            # Identity changed under a cached bundle (user deleted +
+            # recreated in the backend): drop the stale bundle so the new
+            # user_id gets fresh stores instead of the dead segments.
+            old_id = bundle.user_id
+            try:
+                bundle.repository.close()
+            except Exception:  # pragma: no cover - defensive rebuild
+                pass
+            del self._bundles[username]
+            bundle = None
+            logger.info(
+                "rebuilt NebulonMind bundle for %s (user_id %s -> %s)",
+                username,
+                old_id,
+                user_id,
+            )
         if bundle is None:
             # Imported lazily: ``NebulonMind`` imports ``..api`` eagerly, so
             # importing it at module level would be circular.
@@ -212,6 +225,12 @@ class InMemoryServiceProvider(ServiceProvider):
     def bundle(self, username: str) -> ServiceBundle:
         user_id = self._registry.resolve(username)
         bundle = self._bundles.get(username)
+        if bundle is not None and bundle.user_id != user_id:
+            # Identity changed under a cached bundle: rebuild (mirrors
+            # DefaultServiceProvider; in-memory ids only change in tests).
+            bundle.repository.close()
+            del self._bundles[username]
+            bundle = None
         if bundle is None:
             repository = InMemoryRepository()
             manager = build_lifecycle_manager(repository, searcher=repository)

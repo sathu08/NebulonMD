@@ -12,8 +12,10 @@ from __future__ import annotations
 import logging
 import os
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse
+
+from ..helpers import SCOPE_ADMIN_TOKENS, require_service
 
 from ...core.config import (
     NebulonDBConfig,
@@ -73,17 +75,16 @@ async def web_page() -> FileResponse:
 
 
 @router.get("/config")
-async def get_config() -> dict:
+async def get_config(request: Request) -> dict:
     """Return the active NebulonMind + NebulonDB connection settings.
 
-    Credentials are never included — the API has no authentication layer and
-    connection secrets stay inside ``NebulonMind``.
+    Credentials are never included — connection secrets stay inside
+    ``NebulonMind``. Requires a service-admin token.
     """
+    require_service(request, SCOPE_ADMIN_TOKENS)
     service = ServiceConfig.from_env()
     backend = NebulonDBConfig.from_env()
-    host = os.environ.get(
-        "NMD_API_HOST", os.environ.get("NEBULONDMIND_API_HOST", API_HOST_DEFAULT)
-    )
+    host = os.environ.get("NMD_API_HOST", os.environ.get("NEBULONDMIND_API_HOST", API_HOST_DEFAULT))
     port = int(
         os.environ.get(
             "NMD_API_PORT",
@@ -128,7 +129,7 @@ async def get_config() -> dict:
 
 
 @router.put("/config")
-async def update_config(payload: dict) -> dict:
+async def update_config(request: Request, payload: dict) -> dict:
     """Update select ``NMD_*`` / ``NDB_API_*`` values in ``.env``.
 
     The payload shape mirrors NebulonDB's dashboard (``{config: {section:
@@ -138,6 +139,7 @@ async def update_config(payload: dict) -> dict:
     are coerced to strings. A service restart is required for the
     running process to pick up the new values.
     """
+    require_service(request, SCOPE_ADMIN_TOKENS)
     config = payload.get("config")
     if not isinstance(config, dict) or not config:
         raise HTTPException(
@@ -178,11 +180,7 @@ async def update_config(payload: dict) -> dict:
         return mapping.get(section, {}).get(key)
 
     env_path = _nmd_home() / ".env"
-    env_lines = (
-        env_path.read_text(encoding="utf-8").splitlines()
-        if env_path.exists()
-        else []
-    )
+    env_lines = env_path.read_text(encoding="utf-8").splitlines() if env_path.exists() else []
     env_index: dict[str, int] = {}
     for idx, line in enumerate(env_lines):
         stripped = line.strip()

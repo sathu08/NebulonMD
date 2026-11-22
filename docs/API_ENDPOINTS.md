@@ -127,6 +127,38 @@ Switch to an already-registered username.
 }
 ```
 
+#### 2.4 List API Tokens
+```http
+GET /user/tokens?user_id=sathya
+```
+List a user's tokens — metadata only (id, name, prefix, scopes, `last_used_at`), never secrets. Requires a token of the same user with `admin:tokens` scope (or full access).
+
+#### 2.5 Create API Token
+```http
+POST /user/tokens?user_id=sathya
+```
+Mint a token (shown **once** in the response — never stored in plaintext).
+
+**Request:**
+```json
+{
+  "name": "laptop",
+  "scopes": ["memory:read", "memory:write", "agent:chat"]
+}
+```
+Omit `scopes` (or pass `[]`) for a full-access token.
+
+#### 2.6 Revoke API Token
+```http
+DELETE /user/tokens/{token_id}?user_id=sathya
+```
+Revoke immediately; the token 401s from then on.
+
+**Scopes:** `memory:read` (search, get, context, chats read, monitor read),
+`memory:write` (store, update, delete, relate, process, chats write, feedback, background runs, evaluation),
+`agent:chat` (agent chat + sessions), `admin:tokens` (token + service-config management),
+`admin:db` (`/system/db_connection` credential issuance). Empty scope list = full access.
+
 ---
 
 ### 3. Memory Management (4 endpoints)

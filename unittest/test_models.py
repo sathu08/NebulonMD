@@ -2,9 +2,6 @@ import pytest
 from pydantic import ValidationError
 
 from nmd_host.core.models import (
-    Classification,
-    Importance,
-    Lifecycle,
     Memory,
     MemoryContent,
     MemoryType,

@@ -1,7 +1,7 @@
 """Lifecycle state tests (3.1): active/expired/permanent/temporary/session,
 age and inactivity calculation. Offline."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 
 from nmd_host.core.models import MemoryStatus, RetentionPolicy
 from nmd_host.lifecycle.lifecycle import (

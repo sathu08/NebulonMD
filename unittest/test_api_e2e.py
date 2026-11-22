@@ -6,6 +6,7 @@ shutdown validation. These tests skip automatically when the NebulonDB
 backend is unreachable (same convention as ``conftest.api_client``).
 """
 
+import os
 import uuid
 
 import pytest
@@ -15,6 +16,21 @@ from nmd_host.api.server import create_app
 from nmd_host.api.service import DefaultServiceProvider
 
 MEMORY_URL = "/api/NebulonMind/memory"
+
+# Per-user tokens captured at registration (live token flow).
+_TOKENS: dict = {}
+
+
+def _global_headers():
+    token = (os.environ.get("NMD_API_AUTH_TOKEN", "") or "").strip()
+    return {"Authorization": f"Bearer {token}"} if token else {}
+
+
+def _auth_headers(user_id, extra=None):
+    headers = dict(extra or {})
+    if "authorization" not in {k.lower() for k in headers} and _TOKENS.get(user_id):
+        headers["Authorization"] = f"Bearer {_TOKENS[user_id]}"
+    return headers
 
 
 @pytest.fixture(scope="module")
@@ -34,9 +50,14 @@ def unique_user(api_context):
     resp = client.post(
         "/api/NebulonMind/user/create_user",
         json={"username": name},
+        headers=_global_headers(),
     )
     assert resp.status_code == 201, resp.text
     assert resp.json()["data"]["created"] is True
+    try:
+        _TOKENS[name] = resp.json()["data"].get("token", "") or ""
+    except Exception:
+        _TOKENS[name] = ""
     return name
 
 
@@ -45,12 +66,17 @@ def process(client, text, user_id):
         "/api/NebulonMind/intelligence/process",
         json={"text": text},
         params={"user_id": user_id},
+        headers=_auth_headers(user_id),
     )
 
 
 def delete_if_present(client, memory_id, user_id):
     if memory_id:
-        client.delete(f"{MEMORY_URL}/{memory_id}", params={"user_id": user_id})
+        client.delete(
+            f"{MEMORY_URL}/{memory_id}",
+            params={"user_id": user_id},
+            headers=_auth_headers(user_id),
+        )
 
 
 # ---------------------------------------------------------------------- #
@@ -79,20 +105,26 @@ def test_api_health_backend_up(api_context):
 def test_e2e_unregistered_username_rejected(api_context):
     client, _ = api_context
     stranger = "user_" + uuid.uuid4().hex[:12]
+    # No per-user token exists; with a global admin token configured the
+    # request reaches the registry gate (403), without it the edge
+    # rejects unauthenticated (401). Both mean "rejected, never auto-register".
     resp = process(client, "My name is X.", stranger)
-    assert resp.status_code == 403
+    assert resp.status_code in (401, 403)
     assert resp.json()["success"] is False
-    assert resp.headers.get("WWW-Authenticate") == "NebulonMindUser"
 
 
 def test_e2e_create_user_idempotent(api_context):
     client, _ = api_context
     name = "user_" + uuid.uuid4().hex[:12]
-    first = client.post("/api/NebulonMind/user/create_user", json={"username": name})
+    first = client.post("/api/NebulonMind/user/create_user", json={"username": name}, headers=_global_headers())
     assert first.status_code == 201
     assert first.json()["data"]["created"] is True
     user_id = first.json()["data"]["user_id"]
-    second = client.post("/api/NebulonMind/user/create_user", json={"username": name})
+    try:
+        _TOKENS[name] = first.json()["data"].get("token", "") or ""
+    except Exception:
+        pass
+    second = client.post("/api/NebulonMind/user/create_user", json={"username": name}, headers=_global_headers())
     assert second.status_code == 201
     assert second.json()["data"]["created"] is False
     assert second.json()["data"]["user_id"] == user_id
@@ -116,6 +148,7 @@ def test_e2e_intelligence_process_then_recall(api_context, unique_user):
     recall = client.get(
         "/api/NebulonMind/search",
         params={"query": "What is the user's name?", "top_k": 5, "user_id": unique_user},
+        headers=_auth_headers(unique_user),
     )
     assert recall.status_code == 200
     results = recall.json()["data"]["results"]
@@ -123,7 +156,7 @@ def test_e2e_intelligence_process_then_recall(api_context, unique_user):
     assert any("Sathya" in m["content"]["text"] for m in results)
 
     # and readable through the CRUD endpoint
-    get = client.get(f"{MEMORY_URL}/{memory_id}", params={"user_id": unique_user})
+    get = client.get(f"{MEMORY_URL}/{memory_id}", params={"user_id": unique_user}, headers=_auth_headers(unique_user))
     assert get.status_code == 200
     assert get.json()["data"]["memory"]["content"]["text"] == "My name is Sathya."
 
@@ -143,13 +176,16 @@ def test_e2e_lifecycle_gate_deduplicates(api_context, unique_user):
 def test_e2e_delete_removes_from_recall(api_context, unique_user):
     client, _ = api_context
     memory_id = process(client, "I like hiking.", unique_user).json()["data"]["ingestions"][0]["memory_id"]
-    assert client.delete(f"{MEMORY_URL}/{memory_id}", params={"user_id": unique_user}).status_code == 200
+    headers = _auth_headers(unique_user)
+    resp = client.delete(f"{MEMORY_URL}/{memory_id}", params={"user_id": unique_user}, headers=headers)
+    assert resp.status_code == 200
     recall = client.get(
         "/api/NebulonMind/search",
         params={"query": "hiking", "user_id": unique_user},
+        headers=_auth_headers(unique_user),
     ).json()["data"]["results"]
     assert all(m["memory_id"] != memory_id for m in recall)
-    assert client.get(f"{MEMORY_URL}/{memory_id}", params={"user_id": unique_user}).status_code == 404
+    assert client.get(f"{MEMORY_URL}/{memory_id}", params={"user_id": unique_user}, headers=headers).status_code == 404
 
 
 # ---------------------------------------------------------------------- #
@@ -164,6 +200,7 @@ def test_e2e_relate_then_expand_search(api_context, unique_user):
     resp = client.post(
         f"{MEMORY_URL}/{memory_id}/relate",
         params={"entity": "Python", "relation": "HAS_SKILL", "user_id": unique_user},
+        headers=_auth_headers(unique_user),
     )
     assert resp.status_code == 200
     assert resp.json()["data"]["entity"] == "Python"
@@ -172,6 +209,7 @@ def test_e2e_relate_then_expand_search(api_context, unique_user):
     resp = client.get(
         "/api/NebulonMind/search",
         params={"query": "Python", "expand": "true", "user_id": unique_user},
+        headers=_auth_headers(unique_user),
     )
     assert resp.status_code == 200
     assert isinstance(resp.json()["data"]["results"], list)
@@ -184,6 +222,7 @@ def test_e2e_relate_missing_memory_404(api_context, unique_user):
     resp = client.post(
         f"{MEMORY_URL}/mem_nope/relate",
         params={"entity": "X", "user_id": unique_user},
+        headers=_auth_headers(unique_user),
     )
     assert resp.status_code == 404
     assert resp.json()["success"] is False

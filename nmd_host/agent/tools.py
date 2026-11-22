@@ -32,18 +32,14 @@ class AgentTool(Protocol):
     name: str
     description: str
 
-    def run(self, arguments: dict) -> str:
-        ...
+    def run(self, arguments: dict) -> str: ...
 
 
 class RememberTool:
     """Persist what should be remembered (Step 2 → Step 3 gate → store)."""
 
     name = "remember"
-    description = (
-        'Persist a fact worth remembering: {"text": "<what to remember>", '
-        '"category": "<optional category>"}.'
-    )
+    description = 'Persist a fact worth remembering: {"text": "<what to remember>", "category": "<optional category>"}.'
 
     def __init__(
         self,
@@ -65,9 +61,7 @@ class RememberTool:
         text = str(arguments.get("text", "")).strip()
         if not text:
             return "error: remember requires a non-empty text argument"
-        intelligence = MemoryIntelligence(
-            self._repository, user_id=self._user_id, extractor=self._extractor
-        )
+        intelligence = MemoryIntelligence(self._repository, user_id=self._user_id, extractor=self._extractor)
         conversation = Conversation.from_user_message(text)
         conversation.session_id = self._session_id
         conversation.conversation_id = self._conversation_id
@@ -83,10 +77,7 @@ class RememberTool:
             intelligence = MemoryIntelligence(self._repository, user_id=self._user_id)
             decisions = intelligence.decide(conversation)
         if self._extractor is not None and not decisions:
-            logger.warning(
-                "agent remember LLM extraction returned no decisions; "
-                "falling back to rules"
-            )
+            logger.warning("agent remember LLM extraction returned no decisions; falling back to rules")
             intelligence = MemoryIntelligence(self._repository, user_id=self._user_id)
             decisions = intelligence.decide(conversation)
         stored = skipped = 0
@@ -100,20 +91,16 @@ class RememberTool:
             if verdict.action in ("STORE", "SUPERSEDE"):
                 created = self._repository.create(memory)
                 if verdict.action == "SUPERSEDE":
-                    self._manager.archive_superseded(
-                        created.memory_id or "", verdict.superseded_memory_ids
-                    )
+                    self._manager.archive_superseded(created.memory_id or "", verdict.superseded_memory_ids)
                 stored += 1
             else:
                 skipped += 1
                 logger.info(
                     "agent remember skipped: action=%s reason=%s",
-                    verdict.action, verdict.reason,
+                    verdict.action,
+                    verdict.reason,
                 )
-        summary = (
-            f"stored {stored} new memory/memories"
-            if stored else "nothing new stored"
-        )
+        summary = f"stored {stored} new memory/memories" if stored else "nothing new stored"
         if skipped:
             summary += f" ({skipped} duplicate/invalid skipped)"
         return summary
@@ -123,13 +110,9 @@ class RecallTool:
     """Search the user's memories through the Step 3 retrieval pipeline."""
 
     name = "recall"
-    description = (
-        'Search the user\'s stored memories: {"query": "<search text>"}.'
-    )
+    description = 'Search the user\'s stored memories: {"query": "<search text>"}.'
 
-    def __init__(
-        self, manager: Any, user_id: str, max_characters: int = 2000
-    ) -> None:
+    def __init__(self, manager: Any, user_id: str, max_characters: int = 2000) -> None:
         self._manager = manager
         self._user_id = user_id
         self._max_characters = max_characters
@@ -144,9 +127,7 @@ class RecallTool:
         if not query:
             return "error: recall requires a non-empty query argument"
         try:
-            memories = self._manager.retrieve(
-                query, top_k=5, user_id=self._user_id
-            )
+            memories = self._manager.retrieve(query, top_k=5, user_id=self._user_id)
         except Exception as exc:  # defensive: retrieval must not crash the loop
             logger.warning("agent recall failed: %s", exc)
             return f"error: recall failed ({type(exc).__name__})"
@@ -156,9 +137,7 @@ class RecallTool:
             self._trace.recall.memories = len(memories)
         if not memories:
             return "no memories found for that query"
-        context = MemoryContextBuilder().build(
-            memories, max_items=5, max_characters=self._max_characters
-        )
+        context = MemoryContextBuilder().build(memories, max_items=5, max_characters=self._max_characters)
         return f"relevant memories:\n{context}"
 
 

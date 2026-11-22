@@ -36,9 +36,7 @@ def _avg(key: str, results: List[dict]) -> float:
 
 def tool_selection_accuracy(results: List[dict]) -> float:
     """Fraction of questions where the agent picked the expected tool."""
-    return _safe_div(
-        sum(1 for r in results if r.get("tool_ok")), len(results)
-    )
+    return _safe_div(sum(1 for r in results if r.get("tool_ok")), len(results))
 
 
 def retrieval_accuracy(results: List[dict]) -> float:
@@ -47,10 +45,7 @@ def retrieval_accuracy(results: List[dict]) -> float:
     This measures the memory pipeline independent of the final answer:
     retrieval can be correct while the answer is wrong.
     """
-    recall_items = [
-        r for r in results
-        if r.get("type") == "known" and r.get("expected_tool") == "recall"
-    ]
+    recall_items = [r for r in results if r.get("type") == "known" and r.get("expected_tool") == "recall"]
     return _safe_div(
         sum(1 for r in recall_items if r.get("retrieval_ok")),
         len(recall_items),
@@ -60,9 +55,7 @@ def retrieval_accuracy(results: List[dict]) -> float:
 def answer_correctness(results: List[dict]) -> float:
     """Fraction of known questions answered correctly (any expected tool)."""
     known = [r for r in results if r.get("type") == "known"]
-    return _safe_div(
-        sum(1 for r in known if r.get("answer_ok")), len(known)
-    )
+    return _safe_div(sum(1 for r in known if r.get("answer_ok")), len(known))
 
 
 def hallucination_rate(results: List[dict]) -> float:
@@ -76,9 +69,7 @@ def hallucination_rate(results: List[dict]) -> float:
     (they fail answer-side, never here).
     """
     unknown = [
-        r for r in results
-        if r.get("type") == "unknown" and not r.get("error")
-        and str(r.get("answer") or "").strip()
+        r for r in results if r.get("type") == "unknown" and not r.get("error") and str(r.get("answer") or "").strip()
     ]
     return _safe_div(
         sum(1 for r in unknown if not r.get("declines_answer")),
@@ -108,13 +99,8 @@ def router_forced_rate(results: List[dict]) -> float:
     Suggestion #1's axis: the intent router said ``recall`` — did the
     agent (forced pre-step or its own call) run it? Excludes infra errors.
     """
-    routed = [
-        r for r in results
-        if r.get("router_says") == "recall" and not r.get("error")
-    ]
-    return _safe_div(
-        sum(1 for r in routed if r.get("router_forced")), len(routed)
-    )
+    routed = [r for r in results if r.get("router_says") == "recall" and not r.get("error")]
+    return _safe_div(sum(1 for r in routed if r.get("router_forced")), len(routed))
 
 
 def summarize(results: List[dict]) -> dict:

@@ -13,10 +13,13 @@ import uuid
 import logging
 
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from .models import Memory
 from .config import NebulonDBConfig
+
+if TYPE_CHECKING:  # pragma: no cover - typing only, avoids a circular import
+    from nmd_host.api import NebulonDBClient
 
 from nmd_host.stores import GraphStore, TruthStore, VectorStore
 
@@ -57,9 +60,7 @@ class NebulonMind:
 
     def store(self, memory: Memory) -> Memory:
         if memory.user_id != self.user_id:
-            raise ValueError(
-                f"memory.user_id {memory.user_id!r} != mind user {self.user_id!r}"
-            )
+            raise ValueError(f"memory.user_id {memory.user_id!r} != mind user {self.user_id!r}")
         if memory.memory_id is None:
             memory.memory_id = self._new_memory_id()
         memory.stamp_provenance()

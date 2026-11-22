@@ -108,27 +108,32 @@ Two files live in the install directory (`~/.nebulonmind`):
 NMD_LLM_API_KEY=nvapi-...        # key for the provider chosen below
 NEBULONDB_USERNAME=...           # NebulonDB admin credentials from step above
 NEBULONDB_PASSWORD=...
-# NMD_API_AUTH_TOKEN=...         # optional: set to require Bearer/X-API-Key auth (see below)
 ```
 
-#### Optional API auth (`NMD_API_AUTH_TOKEN`) — only if you need it
+#### API auth — per-user tokens (no shared secret)
 
-Disabled when empty (local-dev default). When set, every data route requires
-`Authorization: Bearer <token>` or `X-API-Key: <token>` (`/health`, `/metrics`,
-`/docs`, console assets stay public).
+Every data route requires `Authorization: Bearer <token>` or `X-API-Key: <token>`
+(`/health`, `/metrics`, `/docs`, console assets stay public). Tokens are
+per-username, multi-token (like GitHub PATs), revocable and optionally scoped
+(`memory:read`, `memory:write`, `agent:chat`, `admin:tokens`, `admin:db` —
+empty scope list means full access):
 
 ```bash
-# 1. Generate (WSL/linux)
-openssl rand -hex 32
-# python alt: python3 -c "import secrets; print(secrets.token_urlsafe(48))"
+# 1. Register the user (entry token shown ONCE — save it)
+curl -X POST "http://localhost:9696/api/NebulonMind/user/create_user" \
+  -H "Content-Type: application/json" -d '{"username": "sathya"}'
 
-# 2. Add to .env and restart Mind
-NMD_API_AUTH_TOKEN=<paste-generated>
-nebulonmind restart
+# 2. Mint more tokens any time (needs a valid token of the same user)
+curl -X POST "http://localhost:9696/api/NebulonMind/user/tokens?user_id=sathya" \
+  -H "Authorization: Bearer <token>" -H "Content-Type: application/json" \
+  -d '{"name": "laptop", "scopes": ["memory:read", "memory:write", "agent:chat"]}'
 
-# 3. Client must send the same token, e.g.
-curl -H "Authorization: Bearer <paste-generated>" \
-  "http://localhost:9696/api/NebulonMind/search?q=test&user_id=nmd001"
+# 3. Lost token? Mint a fresh one from the server machine (no token needed)
+nebulonmind token sathya myphone
+
+# 4. Every call carries the token, e.g.
+curl -H "Authorization: Bearer <token>" \
+  "http://localhost:9696/api/NebulonMind/search?q=test&user_id=sathya"
 ```
 
 > Provider keys are never written to the cfg file. Get a free NVIDIA NIM key at
@@ -161,7 +166,13 @@ curl -H "Authorization: Bearer <paste-generated>" \
 nebulonmind start      # background daemon, logs to logs/
 nebulonmind restart
 nebulonmind stop
+nebulonmind token <username> [name]   # mint an API token (lost-token rescue; auto-uniques to name-2, ... on clash)
 ```
+
+On first start you are asked for a **Mind username** (created on boot;
+saved as `NMD_BACKGROUND_USER` for the next starts, or set it upfront via
+env). There is no built-in default user — further usernames register via
+`POST /user/create_user`, which returns a per-user API token.
 
 On start, `__pycache__` directories are automatically cleared to prevent stale bytecode.
 
@@ -202,8 +213,12 @@ recalls them in later sessions. Chat history survives page refreshes.
 | `/remember "text" [--lang=en] [--type=doc\|semantic\|episodic\|working\|short_term\|long_term\|knowledge]` | Store a memory with optional language and type |
 | `/search <query>` | Semantic recall |
 | `/context <query>` | Build bounded LLM context |
-| `/create <username>` | Register new user |
-| `/setup <username>` | Switch to existing user |
+| `/create <username>` | Register new user (shows login token once — save it) |
+| `/setup <username> [token]` | Switch to existing user (paste token if it has one) |
+| `/token <paste-token>` | Save your API token in this browser |
+| `/tokens` | List your API tokens (metadata only, never secrets) |
+| `/tokens-new <name> [scope...]` | Create a token — plaintext shown once, save it |
+| `/tokens-revoke <token_id>` | Revoke a token immediately |
 | `/whoami` | Show current user |
 | `/status` | API + backend + LLM health |
 | `/clear` | Clear terminal |

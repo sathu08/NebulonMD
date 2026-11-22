@@ -54,10 +54,7 @@ class GraphStore:
             }
             for rel in memory.relationships
         ]
-        edges += [
-            {"from": memory.memory_id, "to": entity, "relation": self.HAS_ENTITY}
-            for entity in memory.entities
-        ]
+        edges += [{"from": memory.memory_id, "to": entity, "relation": self.HAS_ENTITY} for entity in memory.entities]
         if edges:
             self._api.mesh_load_graph(self.CORPUS, self._segment, "orbit", edges)
 
@@ -86,11 +83,7 @@ class GraphStore:
         """memory_ids linked to an entity label via HAS_ENTITY."""
         if self._truth is None:
             return []
-        return [
-            doc["memory_id"]
-            for doc in self._truth.read_all()
-            if entity_label in (doc.get("entities") or [])
-        ]
+        return [doc["memory_id"] for doc in self._truth.read_all() if entity_label in (doc.get("entities") or [])]
 
     def delete_memory(self, memory_id: str) -> None:
         """No-op: ``VectorStore.delete`` removes the mesh node and its edges.

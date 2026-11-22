@@ -33,7 +33,7 @@ def _extract_json(raw: str) -> dict:
     if first < 0 or last <= first:
         raise LLMInvalidResponseError(f"no JSON object found in LLM reply: {raw[:120]!r}")
 
-    json_text = text[first: last + 1]
+    json_text = text[first : last + 1]
 
     # Case 3: Try parsing as-is
     try:
@@ -48,7 +48,7 @@ def _extract_json(raw: str) -> dict:
         # Remove trailing commas before }
         fixed = json_text.replace(",}", "}").replace(",]", "]")
         # Remove trailing commas after } (if any)
-        fixed = re.sub(r',\s*([}\]])', r'\1', fixed)
+        fixed = re.sub(r",\s*([}\]])", r"\1", fixed)
         data = json.loads(fixed)
         if isinstance(data, dict):
             return data
@@ -58,7 +58,7 @@ def _extract_json(raw: str) -> dict:
     # Case 5: Try extracting multiple JSON objects (some models emit arrays of objects)
     try:
         # Look for multiple { ... } patterns
-        json_objects = re.findall(r'\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}', text)
+        json_objects = re.findall(r"\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}", text)
         if json_objects:
             # Try each object until one works
             for obj_str in json_objects:
@@ -90,9 +90,7 @@ def _extract_json(raw: str) -> dict:
     except Exception:
         pass
 
-    raise LLMInvalidResponseError(
-        f"Could not extract valid JSON from LLM reply. First 200 chars: {raw[:200]!r}"
-    )
+    raise LLMInvalidResponseError(f"Could not extract valid JSON from LLM reply. First 200 chars: {raw[:200]!r}")
 
 
 def _parse_json(raw: str, schema: type[BaseModel]) -> BaseModel:
@@ -104,10 +102,12 @@ def _parse_json(raw: str, schema: type[BaseModel]) -> BaseModel:
         # If full validation fails, try to validate as much as possible
         try:
             data = _extract_json(raw)
+
             # Try to create a partial validation by allowing extra fields
             class PartialSchema(schema):
                 class Config:
                     extra = "allow"
+
             return PartialSchema.model_validate(data)
         except Exception:
             # If even partial validation fails, return a basic dict with the raw data

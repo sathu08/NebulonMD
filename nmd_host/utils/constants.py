@@ -43,13 +43,17 @@ BRAND_BANNER_TEXT = "NEBULONMIND"
 BANNER_FONT = "smslant"
 NEBULONMIND_BANNER = pyfiglet.figlet_format(BRAND_BANNER_TEXT, font=BANNER_FONT)
 BRAND_TAGLINE = "Memory layer for AI assistants on NebulonDB"
+# Fallback label for the ``user_id`` query parameter only — no user with
+# this name is ever auto-created. A real username is established at
+# ``nebulonmind start`` (prompt or ``NMD_BACKGROUND_USER``) and every other
+# username registers explicitly via ``POST /user/create_user``.
 DEFAULT_USERNAME = "nmd_user_01"
 
 # Server lifecycle messages ---------------------------------------------
 SERVER_GETTING_READY_MESSAGE = "Getting the server ready for you..."
 
 TUI_USAGE = (
-    "Usage: nebulonmind {start|stop|restart} [--foreground|-f] [--force|-F]\n"
+    "Usage: nebulonmind {start|stop|restart|token <username> [name]} [--foreground|-f] [--force|-F]\n"
     "       nebulonmind                          # launch the interactive chat TUI"
 )
 

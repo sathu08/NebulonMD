@@ -15,9 +15,10 @@ import logging
 import subprocess
 import sys
 
-from fastapi import APIRouter, HTTPException, Body
+from fastapi import APIRouter, HTTPException, Body, Request
 
 from ...core.config import NMDConfig, _load_cfg, _nmd_home
+from ..helpers import SCOPE_ADMIN_TOKENS, require_service
 
 logger = logging.getLogger("nmd_host.api.routes.config")
 
@@ -29,15 +30,11 @@ CFG_FILE = _nmd_home() / "nebulonmd.cfg"
 def _cfg() -> NMDConfig:
     """Return a fresh NMDConfig so edits always reflect the current file."""
     if not CFG_FILE.exists():
-        raise HTTPException(
-            status_code=404, detail=f"config file not found: {CFG_FILE}"
-        )
+        raise HTTPException(status_code=404, detail=f"config file not found: {CFG_FILE}")
     try:
         return NMDConfig(CFG_FILE)
     except Exception as exc:
-        raise HTTPException(
-            status_code=500, detail=f"could not load config: {exc}"
-        ) from exc
+        raise HTTPException(status_code=500, detail=f"could not load config: {exc}") from exc
 
 
 # ==========================================================
@@ -46,13 +43,14 @@ def _cfg() -> NMDConfig:
 
 
 @router.get("/cfg")
-async def get_cfg() -> dict:
+async def get_cfg(request: Request) -> dict:
     """Return the ``nebulonmd.cfg`` settings grouped and typed.
 
     Shape mirrors the NebulonDB console: ``data.groups`` is a list of
     ``{id, title, description, keys: [{key, label, type, hint, value}]}``
-    with native (str/int/float/bool) values. Secret keys are excluded.
+    with native (str/int/float/bool) values.     Secret keys are excluded.
     """
+    require_service(request, SCOPE_ADMIN_TOKENS)
     cfg = _cfg()
     return {
         "success": True,
@@ -72,6 +70,7 @@ async def get_cfg() -> dict:
 
 @router.put("/cfg")
 async def update_cfg(
+    request: Request,
     payload: dict = Body(..., description="{'config': {section: {key: value}}}"),
 ) -> dict:
     """Update ``nebulonmd.cfg`` entries.
@@ -81,6 +80,7 @@ async def update_cfg(
     written ``section.key=value`` entries. The running service needs a
     restart to fully apply the new values.
     """
+    require_service(request, SCOPE_ADMIN_TOKENS)
     config = payload.get("config")
     if not isinstance(config, dict) or not config:
         raise HTTPException(
@@ -107,7 +107,7 @@ async def update_cfg(
 
 
 @router.post("/restart")
-async def restart_service() -> dict:
+async def restart_service(request: Request) -> dict:
     """Trigger a graceful background restart of the NebulonMind service.
 
     The current process cannot restart itself in-process (stopping the PID
@@ -116,12 +116,9 @@ async def restart_service() -> dict:
     the HTTP response to flush, then stops the running server and starts a
     replacement. Returns immediately with a 202-style acknowledgement.
     """
+    require_service(request, SCOPE_ADMIN_TOKENS)
     home = str(_nmd_home())
-    code = (
-        "import time; time.sleep(6); "
-        "from nmd_host.cli.commands import restart_server; "
-        "restart_server()"
-    )
+    code = "import time; time.sleep(6); from nmd_host.cli.commands import restart_server; restart_server()"
     try:
         subprocess.Popen(
             [sys.executable, "-c", code],
@@ -131,9 +128,7 @@ async def restart_service() -> dict:
             stderr=subprocess.DEVNULL,
         )
     except Exception as exc:
-        raise HTTPException(
-            status_code=500, detail=f"could not schedule restart: {exc}"
-        ) from exc
+        raise HTTPException(status_code=500, detail=f"could not schedule restart: {exc}") from exc
     logger.info("service restart scheduled")
     return {
         "success": True,

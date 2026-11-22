@@ -31,9 +31,10 @@ def validate_production_config(
       (explicit override for isolated networks with TLS at the proxy).
     * A rate limit is configured (``NMD_API_RATE_LIMIT_PER_MINUTE > 0``).
 
-    The API itself authenticates only when ``NMD_API_AUTH_TOKEN`` is set
-    (open by default for internal networks) — NebulonDB access always stays
-    authenticated inside ``NebulonMind``.
+    Every data route requires a per-user ``nmd_...`` API token (issued via
+    ``POST /user/create_user`` or ``POST /user/tokens``); tokens are scoped
+    and revocable — NebulonDB access always stays authenticated inside
+    ``NebulonMind``.
     """
     problems: list[str] = []
     if service.env != "production":
@@ -42,10 +43,7 @@ def validate_production_config(
         if not backend.username or not backend.password:
             problems.append("NEBULONDB_USERNAME and NEBULONDB_PASSWORD must be set")
         if (backend.username, backend.password) in _SAMPLE_DEV_CREDENTIALS:
-            problems.append(
-                "sample NEBULONDB_* credentials (nmd_user_01/nmd_user_01) are not allowed "
-                "in production"
-            )
+            problems.append("sample NEBULONDB_* credentials (nmd_user_01/nmd_user_01) are not allowed in production")
         if backend.scheme != "https" and not service.allow_plaintext_http:
             problems.append(
                 "NDB_API_SCHEME (or legacy NEBULONDB_API_SCHEME) must be https "

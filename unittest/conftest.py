@@ -102,13 +102,10 @@ def _isolate_runtime_config(monkeypatch):
             os.environ[key] = value
 
 
-
 @pytest.fixture(scope="session")
 def api_config():
     config = NebulonDBConfig.from_env()
-    assert config.username and config.password, (
-        ".env must set NEBULONDB_USERNAME and NEBULONDB_PASSWORD"
-    )
+    assert config.username and config.password, ".env must set NEBULONDB_USERNAME and NEBULONDB_PASSWORD"
     return config
 
 

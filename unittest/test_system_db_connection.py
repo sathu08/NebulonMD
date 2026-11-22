@@ -1,10 +1,11 @@
-"""System db_connection route: gated credential issuance (offline).
+"""System db_connection route: scoped credential issuance (offline).
 
 The ONLY route that returns backend credentials. Covered here:
 
-* refuses (503) when API auth is disabled — even with a token presented;
-* requires the bearer token when auth is enabled (401 otherwise);
-* issues {base_url, username, password} to a bearer-authenticated caller;
+* requires a per-user token (401 without one);
+* requires the ``admin:db`` scope — full-access tokens pass, least-privilege
+  tokens without it get 403;
+* issues {base_url, username, password} to an authorized caller;
 * refuses (503) when backend credentials are unconfigured;
 * never logs the password.
 """
@@ -21,7 +22,6 @@ from nmd_host.api.service import InMemoryServiceProvider
 from nmd_host.core.config import ServiceConfig
 
 URL = "/api/NebulonMind/system/db_connection"
-TOKEN = "sekret-token"
 STUB_USER = "ndb_admin"
 STUB_PASSWORD = "ndb-s3cret-value"
 
@@ -51,42 +51,33 @@ class _StubDBConfig:
 def _stub_config(monkeypatch, username=STUB_USER, password=STUB_PASSWORD):
     stub = _StubDBConfig(username, password)
     monkeypatch.setattr(
-        system_route, "NebulonDBConfig",
+        system_route,
+        "NebulonDBConfig",
         type("StubNebulonDBConfig", (), {"from_env": staticmethod(lambda: stub)}),
     )
 
 
-def _app(auth_token=""):
-    return create_app(
-        provider=InMemoryServiceProvider(),
-        config=ServiceConfig(auth_token=auth_token),
-    )
+def _app_with_user(username="alice", scopes=None):
+    provider = InMemoryServiceProvider()
+    provider.create_user(username)
+    token, _ = provider.registry().issue_token(username, name="t", scopes=scopes)
+    app = create_app(provider=provider, config=ServiceConfig())
+    return app, token
 
 
-def _auth_headers(token=TOKEN):
-    return {"Authorization": f"Bearer {token}"}
-
-
-def test_refuses_when_auth_disabled(monkeypatch):
+def test_requires_bearer_token(monkeypatch):
     _stub_config(monkeypatch)
-    with TestClient(_app()) as client:
-        resp = client.get(URL, headers=_auth_headers())
-    assert resp.status_code == 503
-    assert resp.json()["success"] is False
-    assert "auth is disabled" in resp.json()["message"]
-
-
-def test_requires_bearer_when_auth_enabled(monkeypatch):
-    _stub_config(monkeypatch)
-    with TestClient(_app(auth_token=TOKEN)) as client:
+    app, _ = _app_with_user()
+    with TestClient(app) as client:
         assert client.get(URL).status_code == 401
-        assert client.get(URL, headers=_auth_headers("wrong")).status_code == 401
+        assert client.get(URL, headers={"Authorization": "Bearer nmd_wrong"}).status_code == 401
 
 
-def test_issues_credentials_with_bearer(monkeypatch):
+def test_issues_credentials_with_full_token(monkeypatch):
     _stub_config(monkeypatch)
-    with TestClient(_app(auth_token=TOKEN)) as client:
-        resp = client.get(URL, headers=_auth_headers())
+    app, token = _app_with_user()
+    with TestClient(app) as client:
+        resp = client.get(URL, headers={"Authorization": f"Bearer {token}"})
     assert resp.status_code == 200
     body = resp.json()
     assert body["success"] is True
@@ -97,17 +88,45 @@ def test_issues_credentials_with_bearer(monkeypatch):
     }
 
 
+def test_scoped_admin_db_token_passes(monkeypatch):
+    _stub_config(monkeypatch)
+    app, token = _app_with_user(scopes=["admin:db"])
+    with TestClient(app) as client:
+        assert client.get(URL, headers={"Authorization": f"Bearer {token}"}).status_code == 200
+
+
+def test_scoped_token_without_admin_db_denied(monkeypatch):
+    _stub_config(monkeypatch)
+    app, token = _app_with_user(scopes=["memory:read"])
+    with TestClient(app) as client:
+        resp = client.get(URL, headers={"Authorization": f"Bearer {token}"})
+    assert resp.status_code == 403
+    assert "admin:db" in resp.json()["message"]
+
+
+def test_not_user_bound_but_still_scoped(monkeypatch):
+    # db_connection is service-level (no user_id): any verified token with
+    # the scope passes, regardless of which user owns it.
+    _stub_config(monkeypatch)
+    app, token = _app_with_user(username="alice")
+    provider = app.state.provider
+    provider.create_user("bob")
+    with TestClient(app) as client:
+        assert client.get(URL, headers={"Authorization": f"Bearer {token}"}).status_code == 200
+
+
 def test_refuses_when_backend_unconfigured(monkeypatch):
     _stub_config(monkeypatch, username="", password="")
-    with TestClient(_app(auth_token=TOKEN)) as client:
-        resp = client.get(URL, headers=_auth_headers())
+    app, token = _app_with_user()
+    with TestClient(app) as client:
+        resp = client.get(URL, headers={"Authorization": f"Bearer {token}"})
     assert resp.status_code == 503
     assert resp.json()["success"] is False
 
 
 def test_password_never_logged(monkeypatch, caplog):
     _stub_config(monkeypatch)
-    with caplog.at_level(logging.INFO, logger="nmd_host.api.routes.system"), \
-            TestClient(_app(auth_token=TOKEN)) as client:
-        assert client.get(URL, headers=_auth_headers()).status_code == 200
+    app, token = _app_with_user()
+    with caplog.at_level(logging.INFO, logger="nmd_host.api.routes.system"), TestClient(app) as client:
+        assert client.get(URL, headers={"Authorization": f"Bearer {token}"}).status_code == 200
     assert STUB_PASSWORD not in caplog.text

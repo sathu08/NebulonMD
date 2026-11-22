@@ -55,9 +55,7 @@ class RankingConfig:
             raise ValueError("ranking weights must be non-negative")
         total = sum(weights)
         if abs(total - 1.0) > 1e-6:
-            raise ValueError(
-                f"ranking weights must sum to 1.0 (got {total})"
-            )
+            raise ValueError(f"ranking weights must sum to 1.0 (got {total})")
         if self.recency_half_life_days <= 0.0:
             raise ValueError("recency_half_life_days must be positive")
 
@@ -68,9 +66,7 @@ class RankingConfig:
             importance_weight=_env_float("NMD_RANKING_IMPORTANCE_WEIGHT", 0.20),
             confidence_weight=_env_float("NMD_RANKING_CONFIDENCE_WEIGHT", 0.15),
             recency_weight=_env_float("NMD_RANKING_RECENCY_WEIGHT", 0.15),
-            recency_half_life_days=_env_float(
-                "NMD_RANKING_RECENCY_HALF_LIFE_DAYS", 30.0
-            ),
+            recency_half_life_days=_env_float("NMD_RANKING_RECENCY_HALF_LIFE_DAYS", 30.0),
         )
 
 
@@ -84,9 +80,7 @@ class LexicalSemanticScorer:
     """Default scorer: token overlap between query and memory text."""
 
     def score(self, query: str, memory: Memory) -> float:
-        text = " ".join(
-            filter(None, [memory.content.text, memory.content.summary])
-        )
+        text = " ".join(filter(None, [memory.content.text, memory.content.summary]))
         return text_similarity(query, text)
 
 

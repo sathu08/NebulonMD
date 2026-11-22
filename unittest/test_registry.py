@@ -93,6 +93,17 @@ def test_bootstrap_is_idempotent(registry):
     registry.bootstrap()
 
 
+def test_bundle_rebuilds_when_identity_changes(provider):
+    provider.create_user("alice")
+    first = provider.bundle("alice")
+    assert first.user_id.startswith("user_")
+    # Simulate delete + recreate in the backend (new unique_id, same name).
+    provider.registry()._users["alice"] = "user_changed01"
+    second = provider.bundle("alice")
+    assert second is not first
+    assert second.user_id == "user_changed01"
+
+
 # ---------------------------------------------------------------------- #
 # NebulonDB registry over a real-shaped COSMOS backend                   #
 # ---------------------------------------------------------------------- #
@@ -145,8 +156,18 @@ class _CosmosFake:
                 is_precomputed=is_precomputed,
             )
 
-    def load_segment(self, corpus, segment, ndb_type, records, set_columns=None, is_precomputed=None,
-                     lang_type=None, doc_type=None, metadata=None):
+    def load_segment(
+        self,
+        corpus,
+        segment,
+        ndb_type,
+        records,
+        set_columns=None,
+        is_precomputed=None,
+        lang_type=None,
+        doc_type=None,
+        metadata=None,
+    ):
         key = (corpus, segment)
         stored = self._records.setdefault(key, [])
         for record in records:
@@ -171,9 +192,7 @@ class _CosmosFake:
 
 def test_bootstrap_storage_corpora_provisioned_on_startup():
     backend = _CosmosFake()
-    provider = DefaultServiceProvider(
-        client=backend, registry=NebulonDBUserRegistry(client=backend)
-    )
+    provider = DefaultServiceProvider(client=backend, registry=NebulonDBUserRegistry(client=backend))
     provider.bootstrap()
     # identity corpus/segment plus all three storage corpora exist afterwards
     assert "nmd_Secrets" in backend._corpora
@@ -304,10 +323,12 @@ def test_unregistered_username_rejected_with_403(client):
 def test_registered_user_can_use_endpoints(client):
     created = client.post(USER_URL, json={"username": "alice"}).json()["data"]
     assert created["created"] is True
+    auth = {"Authorization": f"Bearer {created['token']}"} if created.get("token") else {}
     resp = client.post(
         MEMORY_URL,
         json={"user_id": "alice", "content": {"text": "My name is Sathya"}},
         params={"user_id": "alice"},
+        headers=auth,
     )
     assert resp.status_code == 201
     memory = resp.json()["data"]["memory"]
@@ -317,36 +338,44 @@ def test_registered_user_can_use_endpoints(client):
 
 
 def test_cross_user_isolation(client):
-    client.post(USER_URL, json={"username": "alice"})
-    client.post(USER_URL, json={"username": "bob"})
+    tok_alice = client.post(USER_URL, json={"username": "alice"}).json()["data"].get("token", "")
+    tok_bob = client.post(USER_URL, json={"username": "bob"}).json()["data"].get("token", "")
+    ha = {"Authorization": f"Bearer {tok_alice}"} if tok_alice else {}
+    hb = {"Authorization": f"Bearer {tok_bob}"} if tok_bob else {}
     created_alice = client.post(
         MEMORY_URL,
         json={"user_id": "alice", "content": {"text": "Alice secret"}},
         params={"user_id": "alice"},
+        headers=ha,
     ).json()["data"]["memory"]["memory_id"]
     created_bob = client.post(
         MEMORY_URL,
         json={"user_id": "bob", "content": {"text": "Bob secret"}},
         params={"user_id": "bob"},
+        headers=hb,
     ).json()["data"]["memory"]["memory_id"]
     # memories are pinned to distinct resolved user ids
     alice_id = client.get(
         MEMORY_URL + "/" + created_alice,
         params={"user_id": "alice"},
+        headers=ha,
     ).json()["data"]["memory"]["user_id"]
     bob_id = client.get(
         MEMORY_URL + "/" + created_bob,
         params={"user_id": "bob"},
+        headers=hb,
     ).json()["data"]["memory"]["user_id"]
     assert alice_id != bob_id
     # each user only recalls their own memory
     alice_memories = client.get(
         "/api/NebulonMind/search",
         params={"query": "secret", "user_id": "alice"},
+        headers=ha,
     ).json()["data"]["results"]
     bob_memories = client.get(
         "/api/NebulonMind/search",
         params={"query": "secret", "user_id": "bob"},
+        headers=hb,
     ).json()["data"]["results"]
     assert any(m["content"]["text"] == "Alice secret" for m in alice_memories)
     assert all(m["content"]["text"] != "Alice secret" for m in bob_memories)

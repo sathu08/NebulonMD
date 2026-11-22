@@ -54,9 +54,7 @@ def setup_nebulonmind_paths() -> None:
     """Ensure the NebulonMind home directory is importable."""
     home = NMD_HOME.resolve()
     if not home.is_dir():
-        raise EnvironmentError(
-            f"invalid NebulonMind home: {home} (set NEBULONMD_HOME)"
-        )
+        raise EnvironmentError(f"invalid NebulonMind home: {home} (set NEBULONMD_HOME)")
     if str(home) not in sys.path:
         sys.path.append(str(home))
 

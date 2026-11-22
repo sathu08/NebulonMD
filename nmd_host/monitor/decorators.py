@@ -43,6 +43,7 @@ def monitored(name: str = "", kind: str = "tool") -> Callable:
     The span is appended to ``self._monitor_spans`` when present, else
     discarded — the return value / exceptions never change.
     """
+
     def decorator(fn: Callable) -> Callable:
         span_name = name or fn.__name__
 

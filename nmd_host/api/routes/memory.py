@@ -15,7 +15,7 @@ from nmd_host.core.config import ServiceConfig
 from nmd_host.core.models import RetentionPolicy
 from nmd_host.intelligence.converter import _temporary_expires_at
 from nmd_host.utils.constants import DEFAULT_USERNAME
-from ..helpers import bundle_for, require_memory
+from ..helpers import SCOPE_READ, SCOPE_WRITE, bundle_for, require_memory
 from ..schemas import (
     ContextData,
     ContextEnvelope,
@@ -67,14 +67,11 @@ def create_router(config: ServiceConfig) -> APIRouter:
             ),
         ),
     ) -> MemoryEnvelope:
-        bundle = bundle_for(request.app.state.provider, user_id)
+        bundle = bundle_for(request.app.state.provider, user_id, request, require=SCOPE_WRITE)
         memory.user_id = bundle.user_id
         superseded_after: list[str] = []
         if gate:
-            if (
-                memory.lifecycle.retention_policy is RetentionPolicy.TEMPORARY
-                and memory.lifecycle.expires_at is None
-            ):
+            if memory.lifecycle.retention_policy is RetentionPolicy.TEMPORARY and memory.lifecycle.expires_at is None:
                 memory.lifecycle.expires_at = _temporary_expires_at()
             verdict = bundle.manager.ingest(memory, user_id=bundle.user_id)
             if verdict.action == "DUPLICATE":
@@ -96,8 +93,7 @@ def create_router(config: ServiceConfig) -> APIRouter:
         if superseded_after:
             bundle.manager.archive_superseded(stored.memory_id or "", superseded_after)
         message = (
-            f"memory stored ({len(superseded_after)} conflicting "
-            "memory/memories superseded)"
+            f"memory stored ({len(superseded_after)} conflicting memory/memories superseded)"
             if superseded_after
             else "memory stored"
         )
@@ -114,7 +110,7 @@ def create_router(config: ServiceConfig) -> APIRouter:
         memory_id: str,
         user_id: str = Query(DEFAULT_USERNAME, description="Registered NebulonMind username"),
     ) -> MemoryEnvelope:
-        memory = require_memory(bundle_for(request.app.state.provider, user_id), memory_id)
+        memory = require_memory(bundle_for(request.app.state.provider, user_id, request, require=SCOPE_READ), memory_id)
         return MemoryEnvelope(message="ok", data=MemoryData(memory=memory))
 
     @router.put(
@@ -122,8 +118,7 @@ def create_router(config: ServiceConfig) -> APIRouter:
         tags=["Memory"],
         summary="Update a memory",
         description=(
-            "Partially updates a memory: only the provided fields are "
-            "replaced, everything else is preserved."
+            "Partially updates a memory: only the provided fields are replaced, everything else is preserved."
         ),
         response_model=MemoryEnvelope,
     )
@@ -135,13 +130,11 @@ def create_router(config: ServiceConfig) -> APIRouter:
     ) -> MemoryEnvelope:
         data = update.model_dump(exclude_unset=True, mode="json")
         try:
-            updated = bundle_for(request.app.state.provider, user_id).repository.update(
+            updated = bundle_for(request.app.state.provider, user_id, request, require=SCOPE_WRITE).repository.update(
                 memory_id, data
             )
         except KeyError:
-            raise HTTPException(
-                status_code=404, detail=f"memory {memory_id!r} not found"
-            ) from None
+            raise HTTPException(status_code=404, detail=f"memory {memory_id!r} not found") from None
         return MemoryEnvelope(message="memory updated", data=MemoryData(memory=updated))
 
     @router.delete(
@@ -156,12 +149,12 @@ def create_router(config: ServiceConfig) -> APIRouter:
         memory_id: str,
         user_id: str = Query(DEFAULT_USERNAME, description="Registered NebulonMind username"),
     ) -> DeleteEnvelope:
-        deleted = bundle_for(request.app.state.provider, user_id).repository.delete(memory_id)
+        deleted = bundle_for(request.app.state.provider, user_id, request, require=SCOPE_WRITE).repository.delete(
+            memory_id
+        )
         if not deleted:
             raise HTTPException(status_code=404, detail=f"memory {memory_id!r} not found")
-        return DeleteEnvelope(
-            message="memory deleted", data=DeleteData(memory_id=memory_id)
-        )
+        return DeleteEnvelope(message="memory deleted", data=DeleteData(memory_id=memory_id))
 
     @router.get(
         "/api/NebulonMind/search",
@@ -182,12 +175,10 @@ def create_router(config: ServiceConfig) -> APIRouter:
         expand: bool = Query(False, description="depth-1 graph expansion"),
         user_id: str = Query(DEFAULT_USERNAME, description="Registered NebulonMind username"),
     ) -> SearchEnvelope:
-        bundle = bundle_for(request.app.state.provider, user_id)
+        bundle = bundle_for(request.app.state.provider, user_id, request, require=SCOPE_READ)
         if expand:
             candidates = bundle.recall_candidates(query, top_k * 3, expand=True)
-            results = bundle.manager.retriever.filter_and_rank(
-                query, candidates, top_k=top_k, user_id=bundle.user_id
-            )
+            results = bundle.manager.retriever.filter_and_rank(query, candidates, top_k=top_k, user_id=bundle.user_id)
         else:
             results = bundle.manager.retrieve(query, top_k=top_k, user_id=bundle.user_id)
         return SearchEnvelope(
@@ -211,12 +202,10 @@ def create_router(config: ServiceConfig) -> APIRouter:
         query: str = Query(..., min_length=1, description="Natural-language query"),
         top_k: int = Query(5, ge=1, le=config.max_top_k),
         max_items: int = Query(10, ge=1, le=config.max_top_k),
-        max_characters: int = Query(
-            6000, ge=100, le=config.max_context_characters
-        ),
+        max_characters: int = Query(6000, ge=100, le=config.max_context_characters),
         user_id: str = Query(DEFAULT_USERNAME, description="Registered NebulonMind username"),
     ) -> ContextEnvelope:
-        bundle = bundle_for(request.app.state.provider, user_id)
+        bundle = bundle_for(request.app.state.provider, user_id, request, require=SCOPE_READ)
         memories = bundle.manager.retrieve(query, top_k=top_k, user_id=bundle.user_id)
         context = bundle.manager.build_context(
             memories,
@@ -243,12 +232,10 @@ def create_router(config: ServiceConfig) -> APIRouter:
         request: Request,
         memory_id: str,
         entity: str = Query(..., min_length=1, description="Entity label to link"),
-        relation: str = Query(
-            "HAS_ENTITY", min_length=1, description="Edge relation label"
-        ),
+        relation: str = Query("HAS_ENTITY", min_length=1, description="Edge relation label"),
         user_id: str = Query(DEFAULT_USERNAME, description="Registered NebulonMind username"),
     ) -> RelateEnvelope:
-        bundle = bundle_for(request.app.state.provider, user_id)
+        bundle = bundle_for(request.app.state.provider, user_id, request, require=SCOPE_WRITE)
         require_memory(bundle, memory_id)
         bundle.relate(memory_id, entity, relation)
         return RelateEnvelope(

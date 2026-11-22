@@ -15,7 +15,6 @@ Verifies the *semantics* documented in changes.txt:
 * graceful shutdown: provider resources are released on app exit (P1)
 """
 
-
 import pytest
 import requests
 from fastapi.testclient import TestClient
@@ -141,9 +140,7 @@ def test_4xx_never_retried():
 
 
 def test_application_rejection_never_retried():
-    transport = _FlakyTransport(
-        succeed_after=1, status=200, body={"success": False, "message": "rejected"}
-    )
+    transport = _FlakyTransport(succeed_after=1, status=200, body={"success": False, "message": "rejected"})
     client = _client_with(transport)
     with pytest.raises(NebulonDBError, match="rejected"):
         client.verify()
@@ -223,20 +220,14 @@ def test_sample_credentials_rejected_in_production():
 
 
 def test_plaintext_backend_rejected_in_production():
-    problems = validate_production_config(
-        _prod_service(), _prod_backend(scheme="http")
-    )
+    problems = validate_production_config(_prod_service(), _prod_backend(scheme="http"))
     assert any("https" in p for p in problems)
-    problems = validate_production_config(
-        _prod_service(allow_plaintext_http=True), _prod_backend(scheme="http")
-    )
+    problems = validate_production_config(_prod_service(allow_plaintext_http=True), _prod_backend(scheme="http"))
     assert not any("https" in p for p in problems)
 
 
 def test_missing_rate_limit_rejected_in_production():
-    problems = validate_production_config(
-        _prod_service(rate_limit_per_minute=0), _prod_backend()
-    )
+    problems = validate_production_config(_prod_service(rate_limit_per_minute=0), _prod_backend())
     assert any("NMD_API_RATE_LIMIT_PER_MINUTE" in p for p in problems)
 
 
@@ -300,14 +291,16 @@ def test_backend_compat_check_runs_against_reachable_backend():
 
 
 def test_metrics_endpoint_reports_request_counters_and_uptime():
-    app = create_app(provider=InMemoryServiceProvider(), config=ServiceConfig())
+    provider = InMemoryServiceProvider()
+    provider.create_user("nmd_user_01")  # no auto-created user anymore
+    app = create_app(provider=provider, config=ServiceConfig())
     with TestClient(app) as client:
-        client.get(f"{API}/search", params={"query": "hi"})
+        client.get(f"{API}/search", params={"query": "hi", "user_id": "nmd_user_01"})
         client.get(f"{API}/health/live")
         text = client.get("/metrics").text
     assert 'nmd_http_requests_total{method="GET",route="/api/NebulonMind/search",status="200"}' in text
     assert "nmd_up 1" in text
-    assert 'nmd_version_info{version=' in text
+    assert "nmd_version_info{version=" in text
     assert "nmd_uptime_seconds" in text
     assert "nmd_auth_rejected_total" not in text
 

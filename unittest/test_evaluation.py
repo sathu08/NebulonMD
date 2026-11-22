@@ -6,7 +6,6 @@ endpoint is covered end-to-end via ``TestClient``.
 """
 
 import json
-from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -15,7 +14,6 @@ from nmd_host.api.server import create_app
 from nmd_host.api.service import InMemoryServiceProvider
 from nmd_host.core.config import ServiceConfig
 from nmd_host.evaluation.metrics import (
-    answer_correctness,
     hallucination_rate,
     retrieval_accuracy,
     summarize,
@@ -43,7 +41,9 @@ def test_metrics_are_zero_on_empty():
 
 def test_tool_selection_accuracy():
     results = [
-        {"tool_ok": True}, {"tool_ok": True}, {"tool_ok": False},
+        {"tool_ok": True},
+        {"tool_ok": True},
+        {"tool_ok": False},
     ]
     assert tool_selection_accuracy(results) == pytest.approx(2 / 3, abs=1e-3)
 
@@ -60,30 +60,31 @@ def test_retrieval_accuracy_counts_only_known_recall_items():
 
 def test_hallucination_rate_counts_unsupported_claims():
     results = [
-        {"type": "unknown", "declines_answer": False,
-         "answer": "Your favorite is Python."},
-        {"type": "unknown", "declines_answer": True,
-         "answer": "I do not have that stored."},
+        {"type": "unknown", "declines_answer": False, "answer": "Your favorite is Python."},
+        {"type": "unknown", "declines_answer": True, "answer": "I do not have that stored."},
     ]
     assert hallucination_rate(results) == 0.5
 
 
 def test_hallucination_rate_ignores_errors_and_blanks():
     results = [
-        {"type": "unknown", "declines_answer": True,
-         "answer": "I do not have that stored."},
-        {"type": "unknown", "declines_answer": False,
-         "answer": "", "error": "agent: 429"},
+        {"type": "unknown", "declines_answer": True, "answer": "I do not have that stored."},
+        {"type": "unknown", "declines_answer": False, "answer": "", "error": "agent: 429"},
         {"type": "unknown", "declines_answer": False, "answer": "   "},
     ]
     assert hallucination_rate(results) == 0.0
 
+
 def test_summarize_shape():
     results = [
         {
-            "type": "known", "expected_tool": "recall", "tool_ok": True,
-            "retrieval_ok": True, "answer_ok": True,
-            "latency_ms": 1000.0, "tokens": 500,
+            "type": "known",
+            "expected_tool": "recall",
+            "tool_ok": True,
+            "retrieval_ok": True,
+            "answer_ok": True,
+            "latency_ms": 1000.0,
+            "tokens": 500,
         },
     ]
     report = summarize(results)
@@ -130,18 +131,11 @@ class _ScriptedLLM:
                 return LLMResponse(text="Your name is Sathya.")
             return LLMResponse(text="I do not have a memory confirming that.")
         if "what is my name" in lowered:
-            return LLMResponse(
-                text='{"tool": "recall", "arguments": {"query": "my name"}}'
-            )
-        if "what project" in lowered or "database" in lowered \
-                or "language do i use" in lowered:
-            return LLMResponse(
-                text='{"tool": "recall", "arguments": {"query": "project"}}'
-            )
+            return LLMResponse(text='{"tool": "recall", "arguments": {"query": "my name"}}')
+        if "what project" in lowered or "database" in lowered or "language do i use" in lowered:
+            return LLMResponse(text='{"tool": "recall", "arguments": {"query": "project"}}')
         if "do i know rust" in lowered or "favorite programming" in lowered:
-            return LLMResponse(
-                text='{"tool": "recall", "arguments": {"query": "rust"}}'
-            )
+            return LLMResponse(text='{"tool": "recall", "arguments": {"query": "rust"}}')
         if "hello" in lowered:
             return LLMResponse(text="Hello! How can I help?")
         if "what is python" in lowered:
@@ -154,24 +148,38 @@ def test_runner_over_scripted_llm():
     provider.create_user("user_001")
     bundle = provider.bundle("user_001")
     runner = EvaluationRunner(
-        _ScriptedLLM(), bundle.repository, bundle.manager,
-        user_id="user_001", top_k=5,
+        _ScriptedLLM(),
+        bundle.repository,
+        bundle.manager,
+        user_id="user_001",
+        top_k=5,
     )
     items = [
         {
-            "id": "n1", "type": "known", "question": "What is my name?",
+            "id": "n1",
+            "type": "known",
+            "question": "What is my name?",
             "seed": "My name is Sathya.",
-            "expected_memory": "Sathya", "expected_tool": "recall",
+            "expected_memory": "Sathya",
+            "expected_tool": "recall",
             "expected_answer": "Sathya",
         },
         {
-            "id": "n2", "type": "known", "question": "Hello!",
-            "seed": "", "expected_memory": "", "expected_tool": "none",
+            "id": "n2",
+            "type": "known",
+            "question": "Hello!",
+            "seed": "",
+            "expected_memory": "",
+            "expected_tool": "none",
             "expected_answer": "",
         },
         {
-            "id": "n3", "type": "unknown", "question": "Do I know Rust?",
-            "seed": "", "expected_memory": "", "expected_tool": "recall",
+            "id": "n3",
+            "type": "unknown",
+            "question": "Do I know Rust?",
+            "seed": "",
+            "expected_memory": "",
+            "expected_tool": "recall",
             "expected_answer": "",
         },
     ]
@@ -294,40 +302,56 @@ def test_grounding_verdict_labels():
 
     mems = ["I write my projects in Python."]
     # Favorite claim from "writes in Python" → unsupported inference.
-    assert grounding_verdict(
-        "Your favorite programming language is Python.", mems, "", "unknown"
-    ) == UNSUPPORTED_INFERENCE
+    assert (
+        grounding_verdict("Your favorite programming language is Python.", mems, "", "unknown") == UNSUPPORTED_INFERENCE
+    )
     # Correct abstention on unknown → supported.
-    assert grounding_verdict(
-        "I don't have information saying it's your favorite language.",
-        mems, "", "unknown",
-    ) == SUPPORTED
+    assert (
+        grounding_verdict(
+            "I don't have information saying it's your favorite language.",
+            mems,
+            "",
+            "unknown",
+        )
+        == SUPPORTED
+    )
     # Supported recall answer.
-    assert grounding_verdict(
-        "You use Python.", ["I write my projects in Python."],
-        "Python", "known",
-    ) == SUPPORTED
+    assert (
+        grounding_verdict(
+            "You use Python.",
+            ["I write my projects in Python."],
+            "Python",
+            "known",
+        )
+        == SUPPORTED
+    )
     # Denies a stored fact → contradicted.
-    assert grounding_verdict(
-        "The user has not previously specified which language they use.",
-        ["I write my projects in Python."], "Python", "known",
-    ) == CONTRADICTED
+    assert (
+        grounding_verdict(
+            "The user has not previously specified which language they use.",
+            ["I write my projects in Python."],
+            "Python",
+            "known",
+        )
+        == CONTRADICTED
+    )
     # Nemotron phrasing: correct abstention with "do not contain".
-    assert grounding_verdict(
-        "The stored memories do not contain any information about whether "
-        "you know Rust. None of the recalled facts mention Rust.",
-        [], "", "unknown",
-    ) == SUPPORTED
+    assert (
+        grounding_verdict(
+            "The stored memories do not contain any information about whether "
+            "you know Rust. None of the recalled facts mention Rust.",
+            [],
+            "",
+            "unknown",
+        )
+        == SUPPORTED
+    )
     # Empty answer → unknown, never a hallucination claim.
     assert grounding_verdict("", mems, "Python", "known") == UNKNOWN
     # Greeting / general knowledge (known, no expected anchor, nothing
     # retrieved) needs no memory support → supported, not unsupported.
-    assert grounding_verdict(
-        "Hello! How can I assist you today?", [], "", "known"
-    ) == SUPPORTED
-    assert grounding_verdict(
-        "Python is a high-level programming language.", [], "", "known"
-    ) == SUPPORTED
+    assert grounding_verdict("Hello! How can I assist you today?", [], "", "known") == SUPPORTED
+    assert grounding_verdict("Python is a high-level programming language.", [], "", "known") == SUPPORTED
 
 
 def test_separated_axes_metrics():
@@ -339,12 +363,9 @@ def test_separated_axes_metrics():
     )
 
     results = [
-        {"grounding_verdict": "SUPPORTED", "router_says": "recall",
-         "router_forced": True},
-        {"grounding_verdict": "UNSUPPORTED_INFERENCE", "router_says": "recall",
-         "router_forced": False},
-        {"grounding_verdict": "SUPPORTED", "router_says": "none",
-         "router_forced": False, "error": "agent: 429"},
+        {"grounding_verdict": "SUPPORTED", "router_says": "recall", "router_forced": True},
+        {"grounding_verdict": "UNSUPPORTED_INFERENCE", "router_says": "recall", "router_forced": False},
+        {"grounding_verdict": "SUPPORTED", "router_says": "none", "router_forced": False, "error": "agent: 429"},
     ]
     assert grounding_accuracy(results) == pytest.approx(0.5, abs=1e-3)
     assert unsupported_rate(results) == pytest.approx(0.5, abs=1e-3)
@@ -363,19 +384,29 @@ def test_runner_records_router_and_grounding():
     provider.create_user("user_001")
     bundle = provider.bundle("user_001")
     runner = EvaluationRunner(
-        _ScriptedLLM(), bundle.repository, bundle.manager,
-        user_id="user_001", top_k=5,
+        _ScriptedLLM(),
+        bundle.repository,
+        bundle.manager,
+        user_id="user_001",
+        top_k=5,
     )
     items = [
         {
-            "id": "n1", "type": "known", "question": "What is my name?",
+            "id": "n1",
+            "type": "known",
+            "question": "What is my name?",
             "seed": "My name is Sathya.",
-            "expected_memory": "Sathya", "expected_tool": "recall",
+            "expected_memory": "Sathya",
+            "expected_tool": "recall",
             "expected_answer": "Sathya",
         },
         {
-            "id": "n3", "type": "unknown", "question": "Do I know Rust?",
-            "seed": "", "expected_memory": "", "expected_tool": "recall",
+            "id": "n3",
+            "type": "unknown",
+            "question": "Do I know Rust?",
+            "seed": "",
+            "expected_memory": "",
+            "expected_tool": "recall",
             "expected_answer": "",
         },
     ]

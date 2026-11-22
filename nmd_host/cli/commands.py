@@ -42,9 +42,7 @@ NMD_HOME = _nmd_home()
 
 _load_cfg()
 
-HOST = os.environ.get(
-    "NMD_API_HOST", os.environ.get("NEBULONDMIND_API_HOST", API_HOST_DEFAULT)
-)
+HOST = os.environ.get("NMD_API_HOST", os.environ.get("NEBULONDMIND_API_HOST", API_HOST_DEFAULT))
 PORT = int(
     os.environ.get(
         "NMD_API_PORT",
@@ -92,6 +90,7 @@ def _out(message: str) -> None:
 def _in_tui() -> bool:
     try:
         from .context import tui_mode
+
         return tui_mode()
     except Exception:
         return False
@@ -163,10 +162,60 @@ def backend_credentials_present() -> bool:
     if not ENV_FILE.exists():
         return False
     entries = _read_env()
-    return bool(
-        entries.get("NEBULONDB_USERNAME", "").strip()
-        and entries.get("NEBULONDB_PASSWORD", "").strip()
-    )
+    return bool(entries.get("NEBULONDB_USERNAME", "").strip() and entries.get("NEBULONDB_PASSWORD", "").strip())
+
+
+def _valid_startup_username(name: str) -> bool:
+    """Usernames are non-empty and never look like a slash command."""
+    name = (name or "").strip()
+    return bool(name) and not name.startswith("/") and len(name) <= 64
+
+
+def ensure_startup_user() -> str:
+    """Ensure a startup username is configured, returning it (or ``""``).
+
+    Precedence: ``NMD_BACKGROUND_USER`` env/cfg first (no prompt). Otherwise,
+    in an interactive CLI, prompt once and persist the answer to ``.env``
+    (``NMD_BACKGROUND_USER``) plus ``nebulonmd.cfg`` (``[background]``) so
+    restarts and the daemon child see it. Non-interactive (daemon spawn,
+    TUI, piped stdin) returns ``""`` — the server then starts with no
+    default user and every username registers via ``POST /user/create_user``.
+    """
+    existing = (os.environ.get("NMD_BACKGROUND_USER", "") or "").strip()
+    if not _valid_startup_username(existing):
+        # The CLI process never sources `.env` — check the file directly.
+        existing = (_read_env().get("NMD_BACKGROUND_USER", "") or "").strip()
+    if _valid_startup_username(existing):
+        os.environ["NMD_BACKGROUND_USER"] = existing
+        return existing
+    if _in_tui():
+        return ""
+    try:
+        interactive = sys.stdin.isatty()
+    except Exception:
+        interactive = False
+    if not interactive:
+        return ""
+    try:
+        answer = input("Mind username (created on start, empty to skip) [none]: ").strip()
+    except (EOFError, KeyboardInterrupt):
+        _out("")
+        return ""
+    if not answer:
+        return ""
+    if not _valid_startup_username(answer):
+        _out("Invalid username (must not start with '/'). Skipping default user.")
+        return ""
+    _write_env_key("NMD_BACKGROUND_USER", answer)
+    os.environ["NMD_BACKGROUND_USER"] = answer
+    try:
+        from nmd_host.core.config.nmd_config import NMDConfig
+
+        NMDConfig().set_background_user(answer)
+    except Exception:
+        pass
+    _out(f"Startup username '{answer}' saved (NMD_BACKGROUND_USER).")
+    return answer
 
 
 def ensure_backend_credentials() -> bool:
@@ -185,12 +234,13 @@ def ensure_backend_credentials() -> bool:
         _out(f".env file not found at: {ENV_FILE}")
         _out("NebulonMind needs NEBULONDB_USERNAME and NEBULONDB_PASSWORD to connect.")
     else:
-        _out(f".env exists but NEBULONDB_USERNAME / NEBULONDB_PASSWORD are missing.")
+        _out(".env exists but NEBULONDB_USERNAME / NEBULONDB_PASSWORD are missing.")
 
-    choice = input(
-        "Enter credentials now (saved to .env) or create them manually? "
-        "[enter to type them / 'skip']: "
-    ).strip().lower()
+    choice = (
+        input("Enter credentials now (saved to .env) or create them manually? [enter to type them / 'skip']: ")
+        .strip()
+        .lower()
+    )
 
     if choice == "skip":
         _out(
@@ -220,6 +270,64 @@ def save_backend_credentials(username: str, password: str) -> bool:
     _write_env_key("NEBULONDB_USERNAME", username)
     _write_env_key("NEBULONDB_PASSWORD", password)
     _out(f"Credentials saved to {ENV_FILE.name}.")
+    return True
+
+
+def issue_cli_token(username: str, name: str = "cli") -> bool:
+    """Mint a per-user API token from the server machine and print it once.
+
+    Admin escape hatch for lost tokens: runs against NebulonDB directly
+    (needs it reachable + ``.env`` backend credentials), so it works even
+    when no valid token exists to call the HTTP API. The user must already
+    be registered — this never auto-creates users. Returns True on success.
+    """
+    from nmd_host.api.client import NebulonDBClient
+    from nmd_host.core.config import NebulonDBConfig
+    from nmd_host.core.registry import MAX_TOKENS_PER_USER, UserNotFoundError
+
+    username = (username or "").strip()
+    name = (name or "cli").strip() or "cli"
+    if not username or username.startswith("/"):
+        _out("Usage: nebulonmind token <username> [name]")
+        return False
+    if not backend_credentials_present():
+        _out("Backend credentials missing in .env — run `nebulonmind start` first.")
+        return False
+    if not is_nebulondb_reachable():
+        _out("NebulonDB is not reachable — start it first.")
+        return False
+    try:
+        client = NebulonDBClient(NebulonDBConfig.from_env())
+        from nmd_host.core.registry import NebulonDBUserRegistry
+
+        registry = NebulonDBUserRegistry(client)
+        # Auto-unique name: cli, cli-2, cli-3 ... (limit errors still abort).
+        candidate, suffix = name, 2
+        while True:
+            try:
+                plaintext, public = registry.issue_token(username, name=candidate)
+                break
+            except ValueError as exc:
+                if "already exists" not in str(exc) or suffix > 99:
+                    raise
+                candidate = f"{name}-{suffix}"
+                suffix += 1
+    except UserNotFoundError:
+        _out(f"User {username!r} is not registered. Create it first via the dashboard /create")
+        _out(f"or: curl -X POST http://{HOST}:{PORT}/api/NebulonMind/user/create_user")
+        _out(f'    -d \'{{"username": "{username}"}}\'')
+        return False
+    except ValueError as exc:
+        _out(f"Cannot issue token: {exc}")
+        return False
+    except Exception as exc:
+        _out(f"Token issuance failed: {exc}")
+        return False
+    _out(f"Token for user {username!r} (name {public.get('name', name)!r}, id {public.get('token_id', '')}):")
+    _out("")
+    _out(f"  {plaintext}")
+    _out("")
+    _out(f"SAVE THIS NOW — shown once, never stored in plaintext. Limit: {MAX_TOKENS_PER_USER} live tokens per user.")
     return True
 
 
@@ -269,6 +377,16 @@ def start_server(foreground: bool = False) -> bool:
     # ----- .env / backend credentials check -----
     if not ensure_backend_credentials():
         return False
+
+    # ----- startup username (no hardcoded default user) -----
+    startup_user = ensure_startup_user()
+    if startup_user:
+        _out(f"Startup username: {startup_user} (created on boot when missing).")
+    else:
+        _out(
+            "No startup username configured — no default user will be created. "
+            "Register one via POST /user/create_user or set NMD_BACKGROUND_USER."
+        )
 
     _out(NEBULONMIND_BANNER.rstrip())
     _out(f"Starting {APP_NAME} server...")
@@ -335,10 +453,7 @@ def stop_server(force: bool = False) -> bool:
         if force:
             pid = find_pid_on_port(PORT)
             if pid is None:
-                _out(
-                    f"Could not find a process listening on {HOST}:{PORT}. "
-                    "Stop it manually."
-                )
+                _out(f"Could not find a process listening on {HOST}:{PORT}. Stop it manually.")
                 return False
             _out(f"Force stopping manually-started server (PID {pid})...")
             kill_process_tree(pid)
@@ -393,6 +508,7 @@ __all__ = [
     "start_server",
     "stop_server",
     "restart_server",
+    "issue_cli_token",
     "is_server_running",
     "is_nebulondb_reachable",
     "ensure_backend_credentials",

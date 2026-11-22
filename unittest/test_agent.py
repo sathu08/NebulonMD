@@ -34,9 +34,7 @@ def _runtime(llm, user_id="user_001"):
     provider.create_user(user_id)
     bundle = provider.bundle(user_id)
     tools = build_memory_toolkit(bundle.repository, bundle.manager, user_id)
-    return AgentRuntime(
-        llm, tools, AgentConfig(max_turns=3, router_enabled=False)
-    ), provider
+    return AgentRuntime(llm, tools, AgentConfig(max_turns=3, router_enabled=False)), provider
 
 
 # ---------------------------------------------------------------------- #
@@ -117,9 +115,7 @@ def test_tool_failure_does_not_crash_loop():
 
 
 def test_max_turns_bounds_the_loop():
-    llm = FakeLLM(
-        ['{"tool": "recall", "arguments": {"query": "x"}}'] * 10
-    )
+    llm = FakeLLM(['{"tool": "recall", "arguments": {"query": "x"}}'] * 10)
     provider = InMemoryServiceProvider()
     provider.create_user("user_001")
     bundle = provider.bundle("user_001")
@@ -160,12 +156,8 @@ def app_with_llm(monkeypatch):
     fake = FakeLLM(["That is all I know."])
 
     monkeypatch.setenv("NMD_AGENT_ROUTER", "0")
-    monkeypatch.setattr(
-        "nmd_host.intelligence.providers.provider_from_env", lambda: fake
-    )
-    monkeypatch.setattr(
-        "nmd_host.intelligence.providers.provider_from_env_with_model", lambda *a, **k: fake
-    )
+    monkeypatch.setattr("nmd_host.intelligence.providers.provider_from_env", lambda: fake)
+    monkeypatch.setattr("nmd_host.intelligence.providers.provider_from_env_with_model", lambda *a, **k: fake)
     provider = InMemoryServiceProvider()
     provider.create_user("user_001")
     app = create_app(provider=provider, config=ServiceConfig())

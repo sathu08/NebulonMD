@@ -25,6 +25,7 @@ _CATEGORY_IMPORTANCE = {
     MemoryCategory.TASK: 0.45,
 }
 
+
 def importance_for(category: MemoryCategory, has_entities: bool = False) -> float:
     base = _CATEGORY_IMPORTANCE.get(category, 0.5)
     score = base + (0.05 if has_entities else 0.0)

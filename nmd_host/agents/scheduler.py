@@ -19,7 +19,10 @@ import asyncio
 import logging
 import time
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, Optional
+from typing import TYPE_CHECKING, Any, Callable, Dict, Optional
+
+if TYPE_CHECKING:  # pragma: no cover - typing only
+    from .state_store import JobStateStore
 
 logger = logging.getLogger("nmd_host.agents.scheduler")
 
@@ -42,9 +45,7 @@ class CronSpec:
     def parse(cls, expression: str) -> "CronSpec":
         parts = expression.split()
         if len(parts) != 5:
-            raise ValueError(
-                f"cron expression must have 5 fields, got {len(parts)}: {expression!r}"
-            )
+            raise ValueError(f"cron expression must have 5 fields, got {len(parts)}: {expression!r}")
         return cls(
             minute=_parse_field(parts[0], 0, 59),
             hour=_parse_field(parts[1], 0, 23),
@@ -194,9 +195,7 @@ class BackgroundScheduler:
         try:
             store.save(job.job_id, state)
         except Exception as exc:  # best-effort durability
-            logger.warning(
-                "failed to persist state for job %s: %s", job.job_id, exc
-            )
+            logger.warning("failed to persist state for job %s: %s", job.job_id, exc)
 
     # ------------------------------------------------------------------ #
     # Lifecycle                                                          #
@@ -228,9 +227,7 @@ class BackgroundScheduler:
                 if job.due(now):
                     await self._run(job, now)
             try:
-                await asyncio.wait_for(
-                    self._stopping.wait(), timeout=self._poll_seconds
-                )
+                await asyncio.wait_for(self._stopping.wait(), timeout=self._poll_seconds)
             except asyncio.TimeoutError:
                 continue
 
@@ -275,9 +272,7 @@ class BackgroundScheduler:
 
 
 def _cron_string(cron: CronSpec) -> str:
-    return " ".join(
-        _render_field(f) for f in (cron.minute, cron.hour, cron.dom, cron.month, cron.dow)
-    )
+    return " ".join(_render_field(f) for f in (cron.minute, cron.hour, cron.dom, cron.month, cron.dow))
 
 
 def _render_field(values) -> str:

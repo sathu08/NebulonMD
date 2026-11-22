@@ -87,10 +87,7 @@ def provider_from_env(max_retries: int | None = None) -> LLMProvider:
     _ensure_llm_env_from_cfg()
     name = os.environ.get("NMD_LLM_PROVIDER", "").strip().lower()
     if name not in _PROVIDERS:
-        raise LLMProviderError(
-            f"NMD_LLM_PROVIDER={name or '(unset)'!r}; expected one of "
-            f"{sorted(_PROVIDERS)}"
-        )
+        raise LLMProviderError(f"NMD_LLM_PROVIDER={name or '(unset)'!r}; expected one of {sorted(_PROVIDERS)}")
     provider = _PROVIDERS[name]()
     if max_retries is None:
         max_retries = _env_int("NMD_LLM_MAX_RETRIES", 3)
@@ -99,9 +96,7 @@ def provider_from_env(max_retries: int | None = None) -> LLMProvider:
     return provider
 
 
-def provider_from_env_with_model(
-    model: str | None = None, max_retries: int | None = None
-) -> LLMProvider:
+def provider_from_env_with_model(model: str | None = None, max_retries: int | None = None) -> LLMProvider:
     """Build the provider from env, optionally overriding the model.
 
     If ``model`` is provided, it replaces the default model for that provider.
@@ -110,10 +105,7 @@ def provider_from_env_with_model(
     _ensure_llm_env_from_cfg()
     name = os.environ.get("NMD_LLM_PROVIDER", "").strip().lower()
     if name not in _PROVIDERS:
-        raise LLMProviderError(
-            f"NMD_LLM_PROVIDER={name or '(unset)'!r}; expected one of "
-            f"{sorted(_PROVIDERS)}"
-        )
+        raise LLMProviderError(f"NMD_LLM_PROVIDER={name or '(unset)'!r}; expected one of {sorted(_PROVIDERS)}")
     provider_cls = _PROVIDERS[name]
     provider = provider_cls(model=model) if model else provider_cls()
     if max_retries is None:

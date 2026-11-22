@@ -76,6 +76,7 @@ class MonitorTrace(BaseModel):
         memory bodies are never persisted, only counts + short excerpts).
         Never raises on odd shapes — defensive for forward-compat.
         """
+
         def _cut(text: Any) -> str:
             text = str(text or "")
             if max_body_chars > 0 and len(text) > max_body_chars:

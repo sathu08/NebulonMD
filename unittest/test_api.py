@@ -28,10 +28,46 @@ def client(provider):
     app = create_app(provider=provider)
     with TestClient(app) as test_client:
         # Explicit registration: every user_id below is a registered username.
+        # create_user issues an entry token (multi-token); capture it so the
+        # wrapper below can auto-attach Bearer auth (token enforcement on).
+        tokens: dict = {}
         for name in ("user_001", "user_empty", "user_a", "user_b", "user_api"):
-            test_client.post(
-                "/api/NebulonMind/user/create_user", json={"username": name}
-            )
+            resp = test_client.post("/api/NebulonMind/user/create_user", json={"username": name})
+            try:
+                tokens[name] = resp.json().get("data", {}).get("token", "")
+            except Exception:
+                tokens[name] = ""
+        test_client._test_tokens = tokens  # type: ignore[attr-defined]
+
+        def _auth_headers(user_id, headers):
+            headers = dict(headers or {})
+            if "authorization" not in {k.lower() for k in headers}:
+                tok = tokens.get(user_id, "")
+                if tok:
+                    headers["Authorization"] = f"Bearer {tok}"
+            return headers
+
+        def _user_of(args, kwargs):
+            params = kwargs.get("params") or {}
+            if isinstance(params, dict) and params.get("user_id"):
+                return str(params.get("user_id"))
+            payload = kwargs.get("json") or {}
+            if isinstance(payload, dict) and payload.get("user_id"):
+                return str(payload.get("user_id"))
+            return ""
+
+        _orig_get, _orig_post = test_client.get, test_client.post
+        _orig_put, _orig_delete = test_client.put, test_client.delete
+
+        def _wrap(orig):
+            def _call(*args, **kwargs):
+                kwargs["headers"] = _auth_headers(_user_of(args, kwargs), kwargs.get("headers"))
+                return orig(*args, **kwargs)
+
+            return _call
+
+        test_client.get, test_client.post = _wrap(_orig_get), _wrap(_orig_post)
+        test_client.put, test_client.delete = _wrap(_orig_put), _wrap(_orig_delete)
         yield test_client
 
 
@@ -41,7 +77,9 @@ def store(client, text="My name is nmd001", user_id="user_001", gate=False, **bo
     params = {"user_id": user_id}
     if gate:
         params["gate"] = "true"
-    return client.post(MEMORY_URL, json=payload, params=params)
+    tokens = getattr(client, "_test_tokens", {}) or {}
+    headers = {"Authorization": f"Bearer {tokens[user_id]}"} if tokens.get(user_id) else {}
+    return client.post(MEMORY_URL, json=payload, params=params, headers=headers)
 
 
 # ---------------------------------------------------------------------- #
@@ -139,7 +177,7 @@ def test_memory_default_bypasses_gate_stores_duplicate(client):
 def test_memory_gate_true_dedups_reseed(client):
     first = store(client, text="My name is Sathya.").json()["data"]["memory"]
     duplicate = store(client, text="My name is Sathya.", gate=True)
-    assert duplicate.status_code == 200          # idempotent, not an error
+    assert duplicate.status_code == 200  # idempotent, not an error
     body = duplicate.json()
     assert body["success"] is True
     assert "duplicate" in body["message"]
@@ -214,7 +252,8 @@ def test_update_memory_partial(client):
 
 def test_update_memory_missing_404(client):
     resp = client.put(
-        f"{MEMORY_URL}/mem_nope", json={"status": "archived"},
+        f"{MEMORY_URL}/mem_nope",
+        json={"status": "archived"},
         params={"user_id": "user_001"},
     )
     assert resp.status_code == 404
@@ -233,6 +272,7 @@ def test_update_memory_invalid_payload_422(client):
     assert body["success"] is False
     assert "errors" in body["data"]
     assert body["data"]["errors"][0]["loc"]
+
 
 def test_update_memory_unknown_field_422(client):
     memory_id = store(client).json()["data"]["memory"]["memory_id"]
@@ -384,7 +424,7 @@ def test_decide_include_rejected(client):
     )
     assert resp.status_code == 200
     data = resp.json()["data"]
-    assert data["decisions"] == []          # TASK rule is below min strength
+    assert data["decisions"] == []  # TASK rule is below min strength
     assert len(data["rejected"]) == 1
     assert data["rejected"][0]["should_remember"] is False
 
@@ -414,9 +454,9 @@ def test_decide_never_persists(client):
         json={"text": "My name is Sathya."},
         params={"user_id": "user_001"},
     )
-    results = client.get(
-        "/api/NebulonMind/search", params={"query": "Sathya", "user_id": "user_001"}
-    ).json()["data"]["results"]
+    results = client.get("/api/NebulonMind/search", params={"query": "Sathya", "user_id": "user_001"}).json()["data"][
+        "results"
+    ]
     assert results == []
 
 
@@ -432,9 +472,7 @@ def test_process_stores_with_lifecycle_gate(client):
     assert all(i["action"] == "STORE" for i in data["ingestions"])
     assert all(i["memory_id"] for i in data["ingestions"])
     # and they really are stored — recall finds them
-    resp = client.get(
-        "/api/NebulonMind/search", params={"query": "hiking", "user_id": "user_001"}
-    )
+    resp = client.get("/api/NebulonMind/search", params={"query": "hiking", "user_id": "user_001"})
     assert any("hiking" in m["content"]["text"] for m in resp.json()["data"]["results"])
 
 
@@ -482,9 +520,9 @@ def test_process_persist_false_decides_without_storing(client):
     )
     assert resp.status_code == 200
     assert resp.json()["data"]["ingestions"] == []
-    results = client.get(
-        "/api/NebulonMind/search", params={"query": "hiking", "user_id": "user_001"}
-    ).json()["data"]["results"]
+    results = client.get("/api/NebulonMind/search", params={"query": "hiking", "user_id": "user_001"}).json()["data"][
+        "results"
+    ]
     assert results == []
 
 
@@ -576,7 +614,7 @@ def test_unhandled_errors_become_generic_500():
     bundle = provider.bundle("user_001")
     broken = _BrokenRepository()
     provider._bundles["user_001"] = ServiceBundle(
-        user_id="user_001",
+        user_id=bundle.user_id,
         repository=broken,
         manager=bundle.manager,
     )
@@ -599,9 +637,9 @@ def test_unhandled_errors_become_generic_500():
 
 def test_per_user_isolation_everywhere(client, provider):
     store(client, text="My name is Sathya", user_id="user_a")
-    other = client.get(
-        "/api/NebulonMind/search", params={"query": "Sathya", "user_id": "user_b"}
-    ).json()["data"]["results"]
+    other = client.get("/api/NebulonMind/search", params={"query": "Sathya", "user_id": "user_b"}).json()["data"][
+        "results"
+    ]
     assert other == []
     missing = client.get(f"{MEMORY_URL}/mem_x", params={"user_id": "user_b"})
     assert missing.status_code == 404

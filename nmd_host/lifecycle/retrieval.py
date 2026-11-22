@@ -89,9 +89,7 @@ class MemoryRetriever:
         is already user-scoped, and a ``user_id`` guard is applied again.
         """
         effective_k = top_k if top_k else self.config.top_k
-        candidate_count = max(
-            effective_k, effective_k * self.config.candidate_multiplier
-        )
+        candidate_count = max(effective_k, effective_k * self.config.candidate_multiplier)
         candidates = self._repository.search(query, top_k=candidate_count)
         return self.filter_and_rank(query, candidates, top_k=effective_k, user_id=user_id)
 
@@ -112,9 +110,7 @@ class MemoryRetriever:
         if user_id is not None:
             candidates = [m for m in candidates if m.user_id == user_id]
         if not self.config.include_expired:
-            candidates = [
-                m for m in candidates if self.retention.should_retain(m)
-            ]
+            candidates = [m for m in candidates if self.retention.should_retain(m)]
         ranked = self.ranker.rank(query, candidates)
         deduplicated = self._deduplicate(ranked)
         return deduplicated[:top_k]
@@ -140,10 +136,7 @@ class MemoryRetriever:
             normalized = normalize_text(memory.content.text)
             if normalized in seen_normalized:
                 continue
-            if any(
-                jaccard_similarity(memory.content.text, kept_memory.content.text) >= 0.95
-                for kept_memory in kept
-            ):
+            if any(jaccard_similarity(memory.content.text, kept_memory.content.text) >= 0.95 for kept_memory in kept):
                 continue
             kept.append(memory)
             if memory.memory_id:

@@ -11,10 +11,8 @@ from .grounding import (
     SUPPORTED,
     UNKNOWN,
     UNSUPPORTED_INFERENCE,
-    grounding_accuracy,
     grounding_verdict,
     is_supported,
-    unsupported_rate,
 )
 from .metrics import (
     answer_correctness,

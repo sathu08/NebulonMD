@@ -50,9 +50,7 @@ def register_exception_handlers(app: FastAPI) -> None:
         return response
 
     @app.exception_handler(RequestValidationError)
-    def validation_exception_handler(
-        request: Request, exc: RequestValidationError
-    ) -> JSONResponse:
+    def validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
         errors: List[Dict[str, Any]] = []
         for err in exc.errors():
             errors.append(
@@ -62,9 +60,7 @@ def register_exception_handlers(app: FastAPI) -> None:
                     "type": err.get("type", "value_error"),
                 }
             )
-        return error_response(
-            422, "request validation failed", {"errors": errors}
-        )
+        return error_response(422, "request validation failed", {"errors": errors})
 
     @app.exception_handler(Exception)
     def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:

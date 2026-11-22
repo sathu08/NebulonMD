@@ -57,25 +57,21 @@ class NebulonDBConfig:
         load_dotenv(str(env_file or _default_env_path()))
         return cls(
             host=_env_first(
-                "NDB_API_HOST", "NEBULONDB_API_HOST",
+                "NDB_API_HOST",
+                "NEBULONDB_API_HOST",
                 default=NEBULONDB_API_HOST_DEFAULT,
             ),
             port=_env_int_first(
-                "NDB_API_PORT", "NEBULONDB_API_PORT",
+                "NDB_API_PORT",
+                "NEBULONDB_API_PORT",
                 default=NEBULONDB_API_PORT_DEFAULT,
             ),
             username=os.environ.get("NEBULONDB_USERNAME", ""),
             password=os.environ.get("NEBULONDB_PASSWORD", ""),
             scheme=_env_first("NDB_API_SCHEME", "NEBULONDB_API_SCHEME", default="http"),
-            connect_timeout=_env_float_first(
-                "NDB_API_CONNECT_TIMEOUT", "NEBULONDB_API_CONNECT_TIMEOUT", default=5.0
-            ),
-            read_timeout=_env_float_first(
-                "NDB_API_READ_TIMEOUT", "NEBULONDB_API_READ_TIMEOUT", default=30.0
-            ),
-            write_timeout=_env_float_first(
-                "NDB_API_WRITE_TIMEOUT", "NEBULONDB_API_WRITE_TIMEOUT", default=60.0
-            ),
+            connect_timeout=_env_float_first("NDB_API_CONNECT_TIMEOUT", "NEBULONDB_API_CONNECT_TIMEOUT", default=5.0),
+            read_timeout=_env_float_first("NDB_API_READ_TIMEOUT", "NEBULONDB_API_READ_TIMEOUT", default=30.0),
+            write_timeout=_env_float_first("NDB_API_WRITE_TIMEOUT", "NEBULONDB_API_WRITE_TIMEOUT", default=60.0),
         )
 
     @classmethod
@@ -118,7 +114,6 @@ class ServiceConfig:
     secrets_corpus: str = "nmd_Secrets"
     secrets_segment: str = "Authentication"
     llm_extractor: bool = False
-    auth_token: str = ""
     background_persist_state: bool = False
     agent_model: str = ""
     monitor_enabled: bool = True
@@ -134,9 +129,7 @@ class ServiceConfig:
         _load_cfg()
         load_dotenv(str(env_file or _default_env_path()), override=True)
         origins = tuple(
-            origin.strip()
-            for origin in os.environ.get("NMD_API_CORS_ORIGINS", "").split(",")
-            if origin.strip()
+            origin.strip() for origin in os.environ.get("NMD_API_CORS_ORIGINS", "").split(",") if origin.strip()
         )
         return cls(
             env=os.environ.get("NMD_ENV", "development").strip().lower(),
@@ -147,19 +140,12 @@ class ServiceConfig:
             rate_limit_per_minute=_env_int("NMD_API_RATE_LIMIT_PER_MINUTE", 0),
             backend_retries=_env_int("NMD_API_BACKEND_RETRIES", 2),
             allow_plaintext_http=_env_bool("NMD_API_ALLOW_PLAINTEXT_HTTP"),
-            expected_backend_version=os.environ.get(
-                "NMD_EXPECTED_BACKEND_VERSION", ""
-            ).strip(),
+            expected_backend_version=os.environ.get("NMD_EXPECTED_BACKEND_VERSION", "").strip(),
             workers=_env_int("NMD_API_WORKERS", 1),
             graceful_shutdown_seconds=_env_int("NMD_API_GRACEFUL_SHUTDOWN_SECONDS", 30),
-            secrets_corpus=os.environ.get(
-                "NMD_SECRETS_CORPUS", "nmd_Secrets"
-            ).strip() or "nmd_Secrets",
-            secrets_segment=os.environ.get(
-                "NMD_SECRETS_SEGMENT", "Authentication"
-            ).strip() or "Authentication",
+            secrets_corpus=os.environ.get("NMD_SECRETS_CORPUS", "nmd_Secrets").strip() or "nmd_Secrets",
+            secrets_segment=os.environ.get("NMD_SECRETS_SEGMENT", "Authentication").strip() or "Authentication",
             llm_extractor=_env_bool("NMD_LLM_EXTRACTOR"),
-            auth_token=os.environ.get("NMD_API_AUTH_TOKEN", "").strip(),
             background_persist_state=_env_bool("NMD_BACKGROUND_PERSIST_STATE"),
             agent_model=os.environ.get("NMD_AGENT_MODEL", "").strip(),
             monitor_enabled=_env_bool("NMD_MONITOR_ENABLED", True),
@@ -174,11 +160,7 @@ class ServiceConfig:
     def from_config(cls, cfg: NMDConfig | None = None) -> ServiceConfig:
         """Build config from an :class:`NMDConfig` instance (or env fallback)."""
         cfg = cfg or NMDConfig()
-        origins = tuple(
-            origin.strip()
-            for origin in cfg.NMD_API_CORS_ORIGINS.split(",")
-            if origin.strip()
-        )
+        origins = tuple(origin.strip() for origin in cfg.NMD_API_CORS_ORIGINS.split(",") if origin.strip())
         return cls(
             env=cfg.NMD_ENV.strip().lower(),
             cors_origins=origins,
@@ -194,7 +176,6 @@ class ServiceConfig:
             secrets_corpus=cfg.NMD_SECRETS_CORPUS.strip() or "nmd_Secrets",
             secrets_segment=cfg.NMD_SECRETS_SEGMENT.strip() or "Authentication",
             llm_extractor=cfg.NMD_LLM_EXTRACTOR,
-            auth_token=os.environ.get("NMD_API_AUTH_TOKEN", "").strip(),
             background_persist_state=cfg.NMD_BACKGROUND_PERSIST_STATE,
             agent_model=cfg.NMD_AGENT_MODEL.strip(),
             monitor_enabled=cfg.NMD_MONITOR_ENABLED,

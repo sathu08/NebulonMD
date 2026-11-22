@@ -8,7 +8,7 @@ from fastapi import APIRouter, Body, HTTPException, Query, Request
 
 from nmd_host.agent.schemas import AgentChatRequest
 from nmd_host.utils.constants import DEFAULT_USERNAME
-from ..helpers import build_extractor, bundle_for
+from ..helpers import SCOPE_AGENT, build_extractor, bundle_for
 from ..schemas import AgentChatEnvelope
 
 logger = logging.getLogger("nmd_host.api.routes.agent_chat")
@@ -42,10 +42,7 @@ def agent_chat(
         from nmd_host.intelligence.providers import LLMProviderError, provider_from_env_with_model
 
         prior = list(body.messages or [])
-        prompt = "\n".join(
-            [f"{message.role}: {message.content}" for message in prior]
-            + [f"User: {body.text}"]
-        )
+        prompt = "\n".join([f"{message.role}: {message.content}" for message in prior] + [f"User: {body.text}"])
         try:
             llm = provider_from_env_with_model(model=config.agent_model or None)
             reply = llm.complete(prompt, system=None, temperature=0.0)
@@ -82,7 +79,7 @@ def agent_chat(
             ),
         )
         return AgentChatEnvelope(message="raw llm reply", data=data)
-    bundle = bundle_for(provider, user_id)
+    bundle = bundle_for(provider, user_id, request, require=SCOPE_AGENT)
     from nmd_host.agent import AgentRuntime, build_memory_toolkit
     from nmd_host.agent.schemas import AgentMessage
     from nmd_host.intelligence.providers import LLMProviderError, provider_from_env_with_model
@@ -98,7 +95,8 @@ def agent_chat(
         if session is None:
             logger.info(
                 "agent chat session %s unknown/closed for %s; treating as stateless",
-                body.session_id, user_id,
+                body.session_id,
+                user_id,
             )
         else:
             prior = list(session.transcript) + prior
@@ -108,13 +106,9 @@ def agent_chat(
     # recall tool uses). This anchors answers to what is actually stored
     # even when the model would otherwise answer without recalling. A
     # no-op when nothing relevant is stored, so the agent stays free.
-    grounding_memories = bundle.manager.retrieve(
-        body.text, top_k=min(5, config.max_top_k), user_id=resolved_user
-    )
+    grounding_memories = bundle.manager.retrieve(body.text, top_k=min(5, config.max_top_k), user_id=resolved_user)
     if grounding_memories:
-        grounding_context = bundle.manager.build_context(
-            grounding_memories, max_items=5, max_characters=2000
-        )
+        grounding_context = bundle.manager.build_context(grounding_memories, max_items=5, max_characters=2000)
         if grounding_context:
             prior = [
                 AgentMessage(
@@ -131,8 +125,7 @@ def agent_chat(
         logger.warning("agent chat unavailable: %s", exc)
         raise HTTPException(
             status_code=503,
-            detail="agent unavailable: LLM provider not configured"
-            " (set NMD_LLM_PROVIDER and the matching key/model)",
+            detail="agent unavailable: LLM provider not configured (set NMD_LLM_PROVIDER and the matching key/model)",
         ) from exc
     tools = build_memory_toolkit(
         bundle.repository,
@@ -153,19 +146,18 @@ def agent_chat(
         ) from exc
     try:
         from nmd_host.agent.schemas import Usage as AgentUsage
+
         tr = getattr(data, "trace", None)
         span = getattr(tr, "llm", None) if tr is not None else None
         tin = int(getattr(span, "tokens_in", 0) or 0)
         tout = int(getattr(span, "tokens_out", 0) or 0)
-        data.usage = AgentUsage(tokens_in=tin, tokens_out=tout,
-                                tokens_total=tin + tout,
-                                estimated=bool(getattr(span, "estimated", True)))
+        data.usage = AgentUsage(
+            tokens_in=tin, tokens_out=tout, tokens_total=tin + tout, estimated=bool(getattr(span, "estimated", True))
+        )
     except Exception:
         pass
     if session is not None and data.transcript:
-        request.app.state.sessions.append_messages(
-            resolved_user, session.session_id, data.transcript
-        )
+        request.app.state.sessions.append_messages(resolved_user, session.session_id, data.transcript)
     # Auto-save the transcript into the DB chat history (best-effort):
     # session/conversation-scoped API chats share one history record
     # (id = session_id) visible under /chats. Console chats carry no
@@ -175,13 +167,10 @@ def agent_chat(
     if chat_key and data.transcript:
         try:
             from nmd_host.stores.chat_history_store import history_store_for, transcript_to_chat
-            history_store_for(provider, user_id).save(
-                transcript_to_chat(chat_key, user_id, data.transcript)
-            )
+
+            history_store_for(provider, user_id).save(transcript_to_chat(chat_key, user_id, data.transcript))
         except Exception as exc:
-            logger.warning(
-                "agent chat history auto-save failed for %s: %s", user_id, exc
-            )
+            logger.warning("agent chat history auto-save failed for %s: %s", user_id, exc)
     # nmd_monitor (P0): persist one trace per chat, best-effort.
     # A monitor failure never fails the chat response.
     try:
@@ -190,10 +179,7 @@ def agent_chat(
         from ..tracing import request_id_var
 
         recorder = MonitorRecorder()
-        thread_id = (
-            body.session_id or body.conversation_id
-            or (data.trace.trace_id if data.trace is not None else "")
-        )
+        thread_id = body.session_id or body.conversation_id or (data.trace.trace_id if data.trace is not None else "")
         llm_provider = getattr(llm, "provider", "") or ""
         llm_model = getattr(llm, "model", None) or agent_model or ""
         monitor_trace = recorder.from_chat(

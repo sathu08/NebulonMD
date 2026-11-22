@@ -51,12 +51,9 @@ class AgentConfig:
             max_sessions_per_user=_env_int("NMD_AGENT_MAX_SESSIONS", 100),
             session_ttl_seconds=_env_int("NMD_AGENT_SESSION_TTL_SECONDS", 3600),
             durable_sessions=(
-                os.environ.get("NMD_AGENT_DURABLE_SESSIONS", "").strip().lower()
-                in ("1", "true", "yes", "on")
+                os.environ.get("NMD_AGENT_DURABLE_SESSIONS", "").strip().lower() in ("1", "true", "yes", "on")
             ),
-            system_prompt=os.environ.get(
-                "NMD_AGENT_SYSTEM_PROMPT", DEFAULT_SYSTEM_PROMPT
-            ),
+            system_prompt=os.environ.get("NMD_AGENT_SYSTEM_PROMPT", DEFAULT_SYSTEM_PROMPT),
             router_enabled=_env_bool("NMD_AGENT_ROUTER", True),
             concise_memory_answers=_env_bool("NMD_AGENT_CONCISE_ANSWERS", True),
         )

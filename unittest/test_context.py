@@ -24,7 +24,6 @@ def test_max_items_respected():
     memories = [_memory(f"Fact number {i}") for i in range(10)]
     context = MemoryContextBuilder().build(memories, max_items=3)
     assert context.count("[") >= 3
-    lines = context.splitlines()
     assert "[3]" in context
     assert "[4]" not in context
 
@@ -42,8 +41,9 @@ def test_ordering_relevance_importance_recency():
     fresh = _memory("User is debugging HNSW today", score=0.55, created=now - timedelta(hours=1))
     builder = MemoryContextBuilder()
     context = builder.build([top_relevance, fresh, important], max_items=10)
-    positions = [context.index(entry) for entry in
-                 [top_relevance.content.text, important.content.text, fresh.content.text]]
+    positions = [
+        context.index(entry) for entry in [top_relevance.content.text, important.content.text, fresh.content.text]
+    ]
     assert positions[0] < positions[1] < positions[2]  # relevance, then importance, then recency
 
 

@@ -30,6 +30,7 @@ def llm_status() -> LLMStatusEnvelope:
     from nmd_host.intelligence.providers import provider_from_env
 
     from nmd_host.intelligence.providers import _ensure_llm_env_from_cfg
+
     _ensure_llm_env_from_cfg()  # env wins; cfg [llm] fills gaps (key stays .env-only)
     name = os.environ.get("NMD_LLM_PROVIDER", "").strip()
     provider = None

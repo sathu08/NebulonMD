@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import logging
 import time
-import hmac
 from collections import defaultdict
 from typing import Any, DefaultDict, Dict, Optional, Tuple
 
@@ -36,14 +35,13 @@ logger = logging.getLogger("nmd_host.api.middleware")
 
 
 def _envelope(status: int, message: str) -> JSONResponse:
-    return JSONResponse(
-        status_code=status, content={"success": False, "message": message}
-    )
+    return JSONResponse(status_code=status, content={"success": False, "message": message})
 
 
 # ---------------------------------------------------------------------- #
 # Correlatio IDs                                                         #
 # ---------------------------------------------------------------------- #
+
 
 class CorrelationIdMiddleware:
     """Mint (or honour) an ``X-Request-ID`` per HTTP request."""
@@ -93,6 +91,7 @@ class RequestIdFilter(logging.Filter):
 # Body size limit                                                       #
 # ---------------------------------------------------------------------- #
 
+
 class _BodyTooLarge(Exception):
     pass
 
@@ -100,8 +99,7 @@ class _BodyTooLarge(Exception):
 class BodyLimitMiddleware:
     """Reject bodies larger than ``max_bytes`` with a 413 envelope."""
 
-    def __init__(self, app, max_bytes: int = 1_048_576,
-                 metrics: Optional["MetricsRegistry"] = None) -> None:
+    def __init__(self, app, max_bytes: int = 1_048_576, metrics: Optional["MetricsRegistry"] = None) -> None:
         self.app = app
         self.max_bytes = int(max_bytes)
         self.metrics = metrics
@@ -146,6 +144,7 @@ class BodyLimitMiddleware:
 # Rate limiting                                                          #
 # ---------------------------------------------------------------------- #
 
+
 class RateLimitMiddleware:
     """Token-bucket rate limiter keyed by client IP (per process).
 
@@ -154,8 +153,7 @@ class RateLimitMiddleware:
     ``per_minute``. Rejections return 429 + ``Retry-After``.
     """
 
-    def __init__(self, app, per_minute: int = 0,
-                 metrics: Optional["MetricsRegistry"] = None) -> None:
+    def __init__(self, app, per_minute: int = 0, metrics: Optional["MetricsRegistry"] = None) -> None:
         self.app = app
         self.per_minute = int(per_minute)
         self.metrics = metrics
@@ -192,9 +190,7 @@ class RateLimitMiddleware:
         if self.metrics is not None:
             self.metrics.counter("rate_limited")
         logger.warning("rate limit exceeded for client %s", key)
-        response = _envelope(
-            429, "rate limit exceeded; try again later"
-        )
+        response = _envelope(429, "rate limit exceeded; try again later")
         response.headers["Retry-After"] = "60"
         await response(scope, receive=None, send=send)
 
@@ -203,19 +199,16 @@ class RateLimitMiddleware:
 # Authentication (optional shared secret)                                #
 # ---------------------------------------------------------------------- #
 
-class AuthMiddleware:
-    """Optional shared-secret authentication for the API.
 
-    Disabled when ``token`` is empty (the historical open-internal posture).
-    When ``NMD_API_AUTH_TOKEN`` is set, every request must present either
-    ``Authorization: Bearer <token>`` or ``X-API-Key: <token>``
-    (constant-time comparison); missing/bad credentials get a 401 envelope.
-    Health probes (``/health``, ``/health/live``, ``/health/ready``),
-    ``/metrics``, the OpenAPI docs and the web console page/asset loads
-    stay public so orchestrators, monitoring and the browser can reach them
-    without a secret. Every data route — including the console's
-    ``GET/PUT .../config`` — requires the token. CORS preflights (OPTIONS)
-    also pass without a token.
+class AuthMiddleware:
+    """Per-user token authentication (no shared secret).
+
+    * A PRESENT-but-invalid token is rejected here with 401 (fail fast).
+    * Requests without a token pass through; each route decides (public
+      probes/docs/assets stay public, every data route enforces its token
+      and scope via ``helpers.bundle_for`` / ``helpers.require_service``).
+    Health probes (``/health``), ``/metrics``, OpenAPI docs, CORS preflights
+    (OPTIONS) and the console's static page/assets stay public.
     """
 
     _PUBLIC_PREFIXES = (
@@ -247,9 +240,8 @@ class AuthMiddleware:
         "/api/NebulonMind/dashboard/web",
     )
 
-    def __init__(self, app, token: str = "") -> None:
+    def __init__(self, app) -> None:
         self.app = app
-        self._token = (token or "").strip()
 
     @classmethod
     def _is_public(cls, method: str, path: str) -> bool:
@@ -281,7 +273,7 @@ class AuthMiddleware:
         return ""
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] != "http" or not self._token:
+        if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
         path = scope.get("path", "")
@@ -290,7 +282,22 @@ class AuthMiddleware:
             await self.app(scope, receive, send)
             return
         presented = self._token_from_scope(scope)
-        if presented and hmac.compare_digest(presented, self._token):
+        if not presented:
+            # No token: let the route decide (public routes pass, data
+            # routes 401/403 via bundle_for / require_service).
+            await self.app(scope, receive, send)
+            return
+        # Per-user token: verify via provider registry when available.
+        try:
+            app = scope.get("app")
+            state = getattr(app, "state", None) if app else None
+            provider = getattr(state, "provider", None) if state else None
+            registry = provider.registry() if provider is not None else None
+            verify = getattr(registry, "verify_token", None) if registry else None
+            verified = verify(presented) if callable(verify) else None
+        except Exception:
+            verified = None
+        if verified is not None:
             await self.app(scope, receive, send)
             return
         response = JSONResponse(
@@ -305,14 +312,13 @@ class AuthMiddleware:
 # Metrics                                                                #
 # ---------------------------------------------------------------------- #
 
+
 class MetricsRegistry:
     """Dependency-free operational metrics (counters + latency aggregates)."""
 
     def __init__(self) -> None:
         self._requests: DefaultDict[Tuple[str, str, str], int] = defaultdict(int)
-        self._latency: DefaultDict[Tuple[str, str], Tuple[float, int]] = defaultdict(
-            lambda: (0.0, 0)
-        )
+        self._latency: DefaultDict[Tuple[str, str], Tuple[float, int]] = defaultdict(lambda: (0.0, 0))
         self._counters: DefaultDict[str, int] = defaultdict(int)
         self._started = time.time()
 
@@ -341,37 +347,29 @@ class MetricsRegistry:
         lines.append("# TYPE nmd_http_requests_total counter")
         for (method, route, status), count in sorted(self._requests.items()):
             lines.append(
-                f'nmd_http_requests_total{{method="{method}",route="{self._escape(route)}",'
-                f'status="{status}"}} {count}'
+                f'nmd_http_requests_total{{method="{method}",route="{self._escape(route)}",status="{status}"}} {count}'
             )
-        lines.append(
-            "# HELP nmd_http_request_duration_seconds_sum Total request latency by "
-            "method/route."
-        )
+        lines.append("# HELP nmd_http_request_duration_seconds_sum Total request latency by method/route.")
         lines.append("# TYPE nmd_http_request_duration_seconds_sum counter")
         for (method, route), (total, count) in sorted(self._latency.items()):
             if count == 0:
                 continue
             lines.append(
-                f'nmd_http_request_duration_seconds_sum{{method="{method}",route="{self._escape(route)}"}} '
-                f"{total:.6f}"
+                f'nmd_http_request_duration_seconds_sum{{method="{method}",route="{self._escape(route)}"}} {total:.6f}'
             )
-        lines.append(
-            "# HELP nmd_http_request_duration_seconds_count Request count by method/route."
-        )
+        lines.append("# HELP nmd_http_request_duration_seconds_count Request count by method/route.")
         lines.append("# TYPE nmd_http_request_duration_seconds_count counter")
         for (method, route), (_, count) in sorted(self._latency.items()):
             if count == 0:
                 continue
             lines.append(
-                f'nmd_http_request_duration_seconds_count{{method="{method}",route="{self._escape(route)}"}} '
-                f"{count}"
+                f'nmd_http_request_duration_seconds_count{{method="{method}",route="{self._escape(route)}"}} {count}'
             )
         for name in ("rate_limited", "body_rejected"):
             lines.append(f"# HELP nmd_{name}_total Rejections by reason.")
             lines.append(f"# TYPE nmd_{name}_total counter")
             lines.append(f"nmd_{name}_total {self._counters[name]}")
-        lines.append(f"# HELP nmd_uptime_seconds Seconds since service start.")
+        lines.append("# HELP nmd_uptime_seconds Seconds since service start.")
         lines.append("# TYPE nmd_uptime_seconds gauge")
         lines.append(f"nmd_uptime_seconds {time.time() - self._started:.0f}")
         return "\n".join(lines) + "\n"
@@ -403,7 +401,9 @@ class MetricsMiddleware:
             route_path = getattr(route, "path", None) or scope.get("path", "")
             method = scope.get("method", "?")
             self.registry.record(
-                method, route_path, status_holder["status"],
+                method,
+                route_path,
+                status_holder["status"],
                 time.monotonic() - started,
             )
 
@@ -435,16 +435,12 @@ class ServerTimingMiddleware:
             if message["type"] == "http.response.start":
                 try:
                     duration_ms = int((time.monotonic() - started) * 1000)
-                    server_now = time.strftime(
-                        "%Y-%m-%dT%H:%M:%S", time.gmtime()
-                    ) + f".{int(time.time() * 1000) % 1000:03d}Z"
+                    server_now = (
+                        time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime()) + f".{int(time.time() * 1000) % 1000:03d}Z"
+                    )
                     response_headers = list(message.get("headers", []))
-                    response_headers.append(
-                        (b"x-server-time", server_now.encode("ascii"))
-                    )
-                    response_headers.append(
-                        (b"x-duration-ms", str(duration_ms).encode("ascii"))
-                    )
+                    response_headers.append((b"x-server-time", server_now.encode("ascii")))
+                    response_headers.append((b"x-duration-ms", str(duration_ms).encode("ascii")))
                     message["headers"] = response_headers
                 except Exception:
                     logger.debug("server timing stamp failed", exc_info=True)

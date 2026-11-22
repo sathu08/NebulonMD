@@ -27,9 +27,33 @@ const COMMANDS = [{
             }, {
                 name: '/setup',
                 icon: '🔁',
-                desc: 'Switch to an existing user',
+                desc: 'Switch user: /setup <username> [token] (paste token if the user has one)',
                 shortcut: 'z',
                 action: (args) => setupUser(args)
+            }, {
+                name: '/token',
+                icon: '🔑',
+                desc: 'Save API token: /token <paste-token> (shown once at /create)',
+                shortcut: 'k',
+                action: (args) => setToken(args)
+            }, {
+                name: '/tokens',
+                icon: '📇',
+                desc: 'List your API tokens (never shows secrets)',
+                shortcut: 't',
+                action: () => listTokens()
+            }, {
+                name: '/tokens-new',
+                icon: '➕',
+                desc: 'Create token: /tokens-new <name> [scope...] (plaintext shown once)',
+                shortcut: 'w',
+                action: (args) => createToken(args)
+            }, {
+                name: '/tokens-revoke',
+                icon: '🚫',
+                desc: 'Revoke a token: /tokens-revoke <token_id> (see /tokens)',
+                shortcut: 'v',
+                action: (args) => revokeToken(args)
             }, {
                 name: '/whoami',
                 icon: '🪪',
@@ -121,6 +145,7 @@ const COMMANDS = [{
             // ============ NEBULONMIND API ============
             const API_BASE = window.location.origin + '/api/NebulonMind';
             let currentUser = localStorage.getItem('nmd_user') || null;
+            let authToken = localStorage.getItem('nmd_token') || null;
             let chatHistory = [];
             let currentChatId = null;
             let savedChats = loadSavedChats();
@@ -149,7 +174,13 @@ const COMMANDS = [{
                         messageCount = 0;
                         showWelcomeMessage();
                     }
-                }).catch(() => { /* offline: keep the local cache */ });
+                }).catch(() => {
+                    // Offline / unreachable: fall back to the welcome
+                    // screen instead of a stuck loader.
+                    messageArea.innerHTML = '';
+                    messageCount = 0;
+                    showWelcomeMessage();
+                });
             }
 
             function persistChats() {
@@ -264,6 +295,8 @@ const COMMANDS = [{
             function renderFullChat(entry) {
                 messageArea.innerHTML = '';
                 messageCount = 0;
+                // History present: terminal shows history only — the
+                // welcome lines are reserved for a new/empty chat.
                 chatHistory = (entry.messages || []).slice();
                 chatHistory.forEach(m =>
                     addMessage(m.role === 'assistant' ? 'ai' : m.role, m.content,
@@ -325,6 +358,7 @@ const COMMANDS = [{
                     headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'Cache-Control': 'no-cache', 'Pragma': 'no-cache' },
                     cache: 'no-store',
                 };
+                if (authToken) meta.headers['Authorization'] = 'Bearer ' + authToken;
                 if (body !== undefined) meta.body = JSON.stringify(body);
                 const resp = await fetch(url, meta);
                 try {
@@ -356,8 +390,10 @@ const COMMANDS = [{
                     const value = entry && entry.value ? String(entry.value).trim() : '';
                     if (value && !value.startsWith('/')) currentUser = value;
                 }).catch(() => { }).finally(() => {
-                    if (!currentUser) currentUser = 'nmd_user_01';
-                    localStorage.setItem('nmd_user', currentUser);
+                    // No hardcoded default user: without a saved user the
+                    // welcome message guides to /create (which also saves
+                    // the entry token).
+                    if (currentUser) localStorage.setItem('nmd_user', currentUser);
                 });
             }
 
@@ -373,7 +409,9 @@ const COMMANDS = [{
                 } catch (_) { /* storage unavailable */ }
                 messageArea.innerHTML = '';
                 messageCount = 0;
-                showWelcomeMessage();
+                // Welcome lines are shown only for a new/empty chat (see
+                // loadChatsFromServer): never render them upfront, or they
+                // duplicate when history loads a moment later.
                 addMessage('system', 'Loading chats from server…', 'system');
                 resolveDefaultUser().then(() => {
                     refreshApiBadge();
@@ -438,23 +476,28 @@ const COMMANDS = [{
             }
 
             // ============ WELCOME MESSAGE ============
+            const WELCOME_LINES = [
+                { prompt: 'system', text: '╔══════════════════════════════════════════════════╗', type: 'system' },
+                { prompt: 'system',
+                text: '║   Welcome to NebulonMind Terminal v0.1        ║', type: 'system' },
+                { prompt: 'system', text: '║   Type "/" to see all available commands.         ║', type: 'system' },
+                { prompt: 'system', text: '║   Note: press Esc once to close menus.          ║', type: 'system' },
+                { prompt: 'system',
+                text: '║   Start chatting or use commands to explore.       ║', type: 'system' },
+                { prompt: 'system',
+                text: '╚══════════════════════════════════════════════════╝', type: 'system' },
+                { prompt: 'ai', text: 'Hello! I\'m NebulonMind, your memory-driven AI assistant. Type /help to see what I can do, or just start chatting! 👋',
+                    type: 'ai' },
+                { prompt: 'system',
+                text: 'No user yet? Run /create <username> (saves your login token), or /setup <username> [token] to switch.',
+                type: 'system' },
+            ];
+
             function showWelcomeMessage() {
-                const welcomeLines = [
-                    { prompt: 'system', text: '╔══════════════════════════════════════════════════╗', type: 'system' },
-                    { prompt: 'system',
-                    text: '║   Welcome to NebulonMind Terminal v0.1        ║', type: 'system' },
-                    { prompt: 'system', text: '║   Type "/" to see all available commands.         ║', type: 'system' },
-                    { prompt: 'system', text: '║   Note: press Esc once to close menus.          ║', type: 'system' },
-                    { prompt: 'system',
-                    text: '║   Start chatting or use commands to explore.       ║', type: 'system' },
-                    { prompt: 'system',
-                    text: '╚══════════════════════════════════════════════════╝', type: 'system' },
-                    { prompt: 'ai', text: 'Hello! I\'m NebulonMind, your memory-driven AI assistant. Type /help to see what I can do, or just start chatting! 👋',
-                        type: 'ai' },
-                ];
-                welcomeLines.forEach((line, index) => {
+                WELCOME_LINES.forEach((line, index) => {
                     setTimeout(() => {
                         addMessage(line.prompt, line.text, line.type);
+                        scrollToBottom();
                     }, index * 120);
                 });
             }
@@ -794,21 +837,58 @@ const COMMANDS = [{
                         const d = body.data || {};
                         currentUser = d.username || name;
                         localStorage.setItem('nmd_user', currentUser);
+                        if (d.token) {
+                            authToken = d.token;
+                            localStorage.setItem('nmd_token', authToken);
+                        }
                         resetChatContext();
                         loadChatsFromServer();
                         addMessage('success',
                             `User \`${currentUser}\` ${d.created ? 'created' : 'already existed'} ` +
                             `(user_id ${d.user_id}). Now chatting as \`${currentUser}\`.`,
                             'success');
+                        if (d.token) {
+                            addMessage('warning',
+                                `🔑 SAVE THIS TOKEN NOW — shown once, never stored: ${d.token}`,
+                                'warning');
+                        } else if (!d.created) {
+                            addMessage('system',
+                                'No new token issued. If chat says "authentication required", ' +
+                                'paste your token: /token <paste-token>.',
+                                'system');
+                        }
+                        refreshApiBadge();
                     })
                     .catch(err => addMessage('error', `Create failed: ${err.message}`, 'error'));
             }
 
-            function setupUser(args) {
-                const name = (args || '').trim();
-                if (!validUsername(name)) {
-                    addMessage('warning', 'Usage: /setup <username> (must already be registered)', 'warning');
+            function setToken(args) {
+                const tok = (args || '').trim();
+                if (!tok) {
+                    const masked = authToken ? authToken.slice(0, 10) + '…' : '(none saved)';
+                    addMessage('ai',
+                        `Saved token for \`${currentUser || '(no user)'}\`: ${masked}\n` +
+                        `Usage: /token <paste-token> — paste the token shown once at /create.`,
+                        'ai');
                     return;
+                }
+                authToken = tok;
+                try { localStorage.setItem('nmd_token', authToken); } catch (_) { /* storage unavailable */ }
+                addMessage('success', 'Token saved. Retrying as current user…', 'success');
+                if (currentUser) { resetChatContext(); loadChatsFromServer(); }
+            }
+
+            function setupUser(args) {
+                const parts = (args || '').trim().split(/\s+/).filter(Boolean);
+                const name = parts[0] || '';
+                const tok = parts[1] || '';
+                if (!validUsername(name)) {
+                    addMessage('warning', 'Usage: /setup <username> [token] (must already be registered)', 'warning');
+                    return;
+                }
+                if (tok) {
+                    authToken = tok;
+                    try { localStorage.setItem('nmd_token', authToken); } catch (_) { /* storage unavailable */ }
                 }
                 // NOTE: handleCommand() already echoed input — do not echo again.
                 apiPost('/user/setup', { username: name })
@@ -817,7 +897,12 @@ const COMMANDS = [{
                         localStorage.setItem('nmd_user', currentUser);
                         resetChatContext();
                         loadChatsFromServer();
-                        addMessage('success', `Now chatting as existing user \`${currentUser}\`.`, 'success');
+                        let msg = `Now chatting as existing user \`${currentUser}\`.`;
+                        if (!authToken) {
+                            msg += ' If chat says "authentication required", paste your token: /token <paste-token>.';
+                        }
+                        addMessage('success', msg, 'success');
+                        refreshApiBadge();
                     })
                     .catch(err => addMessage('error',
                         `Setup failed: ${err.message} — use /create to register it.`, 'error'));
@@ -825,6 +910,72 @@ const COMMANDS = [{
 
             function whoami() {
                 addMessage('ai', `Currently chatting as \`${currentUser}\`.`);
+            }
+
+            function listTokens() {
+                if (!currentUser) {
+                    addMessage('warning', 'No user selected — /setup <username> first.', 'warning');
+                    return;
+                }
+                apiGet('/user/tokens', { user_id: currentUser })
+                    .then(body => {
+                        const tokens = (body.data && body.data.tokens) || [];
+                        if (!tokens.length) {
+                            addMessage('ai', 'No API tokens yet. New users get an entry token at /create; add more with /tokens-new <name>.', 'ai');
+                            return;
+                        }
+                        addMessage('system', `━━━ API tokens for ${currentUser} (${tokens.length}) ━━━`, 'system');
+                        tokens.forEach(t => {
+                            addMessage('ai',
+                                `• ${t.token_id}  name=${t.name || '-'} prefix=${t.prefix || '-'} ` +
+                                `scopes=[${(t.scopes || []).join(',') || 'FULL'}] ` +
+                                `last_used=${t.last_used_at || 'never'}${t.revoked ? ' REVOKED' : ''}`,
+                                'ai');
+                        });
+                        addMessage('system', '━━━━━━━━━━━━━━━━━━━━━━━━━━', 'system');
+                    })
+                    .catch(err => addMessage('error', `Tokens failed: ${err.message}`, 'error'));
+            }
+
+            function createToken(args) {
+                const parts = (args || '').trim().split(/\s+/).filter(Boolean);
+                const name = parts[0] || '';
+                const scopes = parts.slice(1);
+                if (!currentUser) {
+                    addMessage('warning', 'No user selected — /setup <username> first.', 'warning');
+                    return;
+                }
+                if (!name) {
+                    addMessage('warning', 'Usage: /tokens-new <name> [scope...] — e.g. /tokens-new laptop memory:read memory:write', 'warning');
+                    return;
+                }
+                apiPost('/user/tokens', { name, scopes }, { user_id: currentUser })
+                    .then(body => {
+                        const d = body.data || {};
+                        addMessage('success', `Token \`${d.token_id}\` (${d.name}) created.`, 'success');
+                        if (d.token) {
+                            addMessage('warning', `🔑 SAVE THIS NOW — shown once, never stored: ${d.token}`, 'warning');
+                        }
+                    })
+                    .catch(err => addMessage('error', `Token create failed: ${err.message}`, 'error'));
+            }
+
+            function revokeToken(args) {
+                const tokenId = (args || '').trim();
+                if (!currentUser) {
+                    addMessage('warning', 'No user selected — /setup <username> first.', 'warning');
+                    return;
+                }
+                if (!tokenId) {
+                    addMessage('warning', 'Usage: /tokens-revoke <token_id> (see /tokens).', 'warning');
+                    return;
+                }
+                apiRequest('DELETE', `/user/tokens/${encodeURIComponent(tokenId)}`, { params: { user_id: currentUser } })
+                    .then(() => {
+                        addMessage('success', `Token \`${tokenId}\` revoked.`, 'success');
+                        loadChatsFromServer();
+                    })
+                    .catch(err => addMessage('error', `Revoke failed: ${err.message}`, 'error'));
             }
 
             function showServerStatus() {

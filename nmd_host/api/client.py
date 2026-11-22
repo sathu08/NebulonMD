@@ -100,10 +100,7 @@ class NebulonDBClient:
         if status is not None:
             return status >= 500
         message = str(exc)
-        return any(
-            marker in message.lower()
-            for marker in ("unreachable", "timeout", "connection", "reset")
-        )
+        return any(marker in message.lower() for marker in ("unreachable", "timeout", "connection", "reset"))
 
     def _request(
         self,
@@ -153,9 +150,7 @@ class NebulonDBClient:
                         headers=headers,
                     )
             except requests.RequestException as exc:
-                last_error = NebulonDBError(
-                    f"NebulonDB API unreachable ({self._config.base_url}): {exc}"
-                )
+                last_error = NebulonDBError(f"NebulonDB API unreachable ({self._config.base_url}): {exc}")
                 last_cause = exc
                 last_status = None
             else:
@@ -167,24 +162,26 @@ class NebulonDBClient:
                     body = {}
                 if resp.status_code >= 400:
                     last_error = NebulonDBError(
-                        body.get("message")
-                        or f"NebulonDB API returned HTTP {resp.status_code} for {method} {path}"
+                        body.get("message") or f"NebulonDB API returned HTTP {resp.status_code} for {method} {path}"
                     )
                     last_status = resp.status_code
                 elif body.get("success") is False:
-                    last_error = NebulonDBError(
-                        body.get("message") or f"NebulonDB API rejected {method} {path}"
-                    )
+                    last_error = NebulonDBError(body.get("message") or f"NebulonDB API rejected {method} {path}")
                     last_status = resp.status_code if resp.status_code >= 500 else None
                 else:
                     return body
             if attempt < attempts - 1:
                 if not self._is_transient(last_error, last_status):
                     break  # deterministic failure (4xx / rejection) — never retried
-                backoff = 0.1 * (2 ** attempt)
+                backoff = 0.1 * (2**attempt)
                 logger.warning(
                     "NebulonDB %s %s transient failure (attempt %d/%d); retrying in %.1fs: %s",
-                    method, path, attempt + 1, attempts, backoff, last_error,
+                    method,
+                    path,
+                    attempt + 1,
+                    attempts,
+                    backoff,
+                    last_error,
                 )
                 time.sleep(backoff)
         assert last_error is not None
@@ -198,20 +195,22 @@ class NebulonDBClient:
 
     def verify(self) -> Dict[str, Any]:
         """Confirm service availability and credentials; returns the user record."""
-        return self._request(
-            "GET", "/auth/verify", retries=self._backend_retries
-        )
+        return self._request("GET", "/auth/verify", retries=self._backend_retries)
 
     # ------------------------------------------------------------------ #
     # Corpus                                                             #
     # ------------------------------------------------------------------ #
 
     def list_corpus(self) -> List[Dict[str, Any]]:
-        return self._request(
-            "GET",
-            "/corpus/list_corpus",
-            retries=self._backend_retries,
-        ).get("data", {}).get("corpus_list", [])
+        return (
+            self._request(
+                "GET",
+                "/corpus/list_corpus",
+                retries=self._backend_retries,
+            )
+            .get("data", {})
+            .get("corpus_list", [])
+        )
 
     def create_corpus(self, name: str, ndb_type: str) -> None:
         self._request(
@@ -245,16 +244,13 @@ class NebulonDBClient:
         self.ensure_corpus(ChatHistoryStore.CORPUS, "cosmos")
         # P0 monitor + session/background/feedback corpora (all COSMOS).
         # Import-light: plain names, no store imports needed (avoids cycles).
-        for _corpus in ("mind_traces", "mind_sessions", "mind_background",
-                        "mind_feedback"):
+        for _corpus in ("mind_traces", "mind_sessions", "mind_background", "mind_feedback"):
             try:
                 self.ensure_corpus(_corpus, "cosmos")
             except Exception:
                 pass
 
-    def list_segment(
-        self, corpus: str, ndb_type: str
-    ) -> List[Dict[str, Any]]:
+    def list_segment(self, corpus: str, ndb_type: str) -> List[Dict[str, Any]]:
         """List the segments registered under a corpus (metadata records)."""
         return (
             self._request(
@@ -286,11 +282,7 @@ class NebulonDBClient:
         full record set (idempotent — re-loading never duplicates).
         """
         self.ensure_corpus(corpus, ndb_type)
-        names = {
-            str(entry.get("name"))
-            for entry in self.list_segment(corpus, ndb_type)
-            if isinstance(entry, dict)
-        }
+        names = {str(entry.get("name")) for entry in self.list_segment(corpus, ndb_type) if isinstance(entry, dict)}
         if segment in names:
             return
         self.load_segment(
@@ -393,9 +385,7 @@ class NebulonDBClient:
             retries=self._backend_retries,
         ).get("data", [])
 
-    def delete_record(
-        self, corpus: str, segment: str, ndb_type: str, record_id: int
-    ) -> bool:
+    def delete_record(self, corpus: str, segment: str, ndb_type: str, record_id: int) -> bool:
         body = self._request(
             "POST",
             "/segment/delete_record",
@@ -409,9 +399,7 @@ class NebulonDBClient:
         )
         return bool(body.get("exists", True))
 
-    def segment_stats(
-        self, corpus: str, segment: str, ndb_type: str
-    ) -> Dict[str, Any]:
+    def segment_stats(self, corpus: str, segment: str, ndb_type: str) -> Dict[str, Any]:
         return self._request(
             "POST",
             "/segment/segment_stats",

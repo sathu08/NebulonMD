@@ -31,14 +31,11 @@ logger = logging.getLogger("nmd_host.agent.session_store")
 class SessionStore(Protocol):
     """Persistence contract an ``AgentSessionManager`` may be given."""
 
-    def get(self, user_id: str, session_id: str) -> Optional[AgentSession]:
-        ...  # pragma: no cover - protocol
+    def get(self, user_id: str, session_id: str) -> Optional[AgentSession]: ...  # pragma: no cover - protocol
 
-    def save(self, session: AgentSession) -> None:
-        ...  # pragma: no cover - protocol
+    def save(self, session: AgentSession) -> None: ...  # pragma: no cover - protocol
 
-    def delete(self, user_id: str, session_id: str) -> bool:
-        ...  # pragma: no cover - protocol
+    def delete(self, user_id: str, session_id: str) -> bool: ...  # pragma: no cover - protocol
 
 
 class InMemorySessionStore:
@@ -96,7 +93,8 @@ class NebulonDBSessionStore:
         except Exception:  # corrupt/older doc — drop it rather than crash chat
             logger.warning(
                 "dropping unparseable durable session %s for user %s",
-                session_id, user_id,
+                session_id,
+                user_id,
             )
             return None
 
@@ -124,9 +122,7 @@ class NebulonDBSessionStore:
         record = self._find_record(user_id, session_id)
         if record is None:
             return False
-        return self._api.delete_record(
-            self.CORPUS, self._segment(user_id), "cosmos", record["_id"]
-        )
+        return self._api.delete_record(self.CORPUS, self._segment(user_id), "cosmos", record["_id"])
 
 
 __all__ = [

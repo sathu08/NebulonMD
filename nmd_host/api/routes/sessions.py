@@ -7,7 +7,7 @@ import logging
 from fastapi import APIRouter, Body, HTTPException, Query, Request
 
 from nmd_host.utils.constants import DEFAULT_USERNAME
-from ..helpers import bundle_for, session_data
+from ..helpers import SCOPE_AGENT, bundle_for, session_data
 from ..schemas import (
     AgentSessionCreate,
     AgentSessionEnvelope,
@@ -43,14 +43,12 @@ def create_agent_session(
     body: AgentSessionCreate = Body(default_factory=AgentSessionCreate),
     user_id: str = Query(DEFAULT_USERNAME, description="Registered NebulonMind username"),
 ) -> AgentSessionEnvelope:
-    resolved_user = bundle_for(request.app.state.provider, user_id).user_id
+    resolved_user = bundle_for(request.app.state.provider, user_id, request, require=SCOPE_AGENT).user_id
     try:
         session = request.app.state.sessions.create(resolved_user, body.metadata)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return AgentSessionEnvelope(
-        message="agent session created", data=session_data(session)
-    )
+    return AgentSessionEnvelope(message="agent session created", data=session_data(session))
 
 
 @router.get(
@@ -58,8 +56,7 @@ def create_agent_session(
     tags=["Agent"],
     summary="Get an agent session",
     description=(
-        "Returns the session if it exists, is active and not expired. "
-        "404 for unknown, closed or expired sessions."
+        "Returns the session if it exists, is active and not expired. 404 for unknown, closed or expired sessions."
     ),
     response_model=AgentSessionEnvelope,
     responses={404: {"description": "session not found / inactive"}},
@@ -69,15 +66,11 @@ def get_agent_session(
     session_id: str,
     user_id: str = Query(DEFAULT_USERNAME, description="Registered NebulonMind username"),
 ) -> AgentSessionEnvelope:
-    resolved_user = bundle_for(request.app.state.provider, user_id).user_id
+    resolved_user = bundle_for(request.app.state.provider, user_id, request, require=SCOPE_AGENT).user_id
     session = request.app.state.sessions.get(resolved_user, session_id)
     if session is None:
-        raise HTTPException(
-            status_code=404, detail=f"agent session {session_id!r} not found (or closed/expired)"
-        )
-    return AgentSessionEnvelope(
-        message="ok", data=session_data(session)
-    )
+        raise HTTPException(status_code=404, detail=f"agent session {session_id!r} not found (or closed/expired)")
+    return AgentSessionEnvelope(message="ok", data=session_data(session))
 
 
 @router.get(
@@ -94,11 +87,8 @@ def list_agent_sessions(
     request: Request,
     user_id: str = Query(DEFAULT_USERNAME, description="Registered NebulonMind username"),
 ) -> AgentSessionListEnvelope:
-    resolved_user = bundle_for(request.app.state.provider, user_id).user_id
-    sessions = [
-        session_data(session)
-        for session in request.app.state.sessions.list_active(resolved_user)
-    ]
+    resolved_user = bundle_for(request.app.state.provider, user_id, request, require=SCOPE_AGENT).user_id
+    sessions = [session_data(session) for session in request.app.state.sessions.list_active(resolved_user)]
     return AgentSessionListEnvelope(
         message=f"{len(sessions)} active session(s)",
         data=AgentSessionListData(sessions=sessions),
@@ -121,11 +111,9 @@ def close_agent_session(
     session_id: str,
     user_id: str = Query(DEFAULT_USERNAME, description="Registered NebulonMind username"),
 ) -> DeleteEnvelope:
-    resolved_user = bundle_for(request.app.state.provider, user_id).user_id
+    resolved_user = bundle_for(request.app.state.provider, user_id, request, require=SCOPE_AGENT).user_id
     if not request.app.state.sessions.close(resolved_user, session_id):
-        raise HTTPException(
-            status_code=404, detail=f"agent session {session_id!r} not found (or already closed)"
-        )
+        raise HTTPException(status_code=404, detail=f"agent session {session_id!r} not found (or already closed)")
     return DeleteEnvelope(
         message="agent session closed",
         data=DeleteData(memory_id=session_id),

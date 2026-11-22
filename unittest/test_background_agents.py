@@ -38,9 +38,7 @@ def _memory(text, category="work", by="user", at=None, retention=RetentionPolicy
             category=category,
             source="user",
         ),
-        provenance=Provenance(
-            source_type="conversation", created_by=by, created_at=at or time.time()
-        ),
+        provenance=Provenance(source_type="conversation", created_by=by, created_at=at or time.time()),
         importance=Importance(score=0.7, confidence=0.9, priority="medium"),
         lifecycle=Lifecycle(
             retention_policy=retention,
@@ -95,9 +93,7 @@ def test_scheduler_job_due_once_per_minute():
     job = BackgroundScheduler().register  # noqa: F841 - just exercising import
     from nmd_host.agents.scheduler import BackgroundJob, CronSpec as CS
 
-    bj = BackgroundJob(
-        job_id="j", fn=lambda: {}, cron=CS.parse("* * * * *")
-    )
+    bj = BackgroundJob(job_id="j", fn=lambda: {}, cron=CS.parse("* * * * *"))
     now = time.localtime()
     assert bj.due(now) is True
     bj.mark_done(now, {"ok": 1}, None)
@@ -128,9 +124,7 @@ def test_memory_agent_review_reports_decisions():
     provider = _provider("user_001")
     bundle = provider.bundle("user_001")
     for text in ("I am learning Python.", "I started learning Python."):
-        bundle.repository.create(
-            _memory(text, category="learning", by="user")
-        )
+        bundle.repository.create(_memory(text, category="learning", by="user"))
     agent = MemoryAgent(bundle.repository, bundle.manager, user_id="user_001")
     report = agent.run(mode="review")
     assert report["agent"] == "memory"
@@ -167,9 +161,7 @@ def test_memory_agent_consolidate_never_deletes_and_keeps_sources():
 def test_memory_agent_empty_user():
     provider = _provider("nobody")
     bundle = provider.bundle("nobody")
-    report = MemoryAgent(
-        bundle.repository, bundle.manager, user_id="nobody"
-    ).run(mode="consolidate")
+    report = MemoryAgent(bundle.repository, bundle.manager, user_id="nobody").run(mode="consolidate")
     assert report["memories_reviewed"] == 0
     assert report["created_memory_ids"] == []
 
@@ -186,9 +178,7 @@ def test_task_agent_groups_and_stores_summary():
     old = time.time() - 86400 * 20
     for text in ("Shipped the recall API.", "Fixed the ranking bug."):
         bundle.repository.create(_memory(text, category="work", at=recent))
-    bundle.repository.create(
-        _memory("Old fact from three weeks ago.", category="old", at=old)
-    )
+    bundle.repository.create(_memory("Old fact from three weeks ago.", category="old", at=old))
     agent = TaskAgent(bundle.repository, bundle.manager, user_id="user_001", days=7)
     report = agent.run()
     assert report["agent"] == "task"
@@ -207,9 +197,7 @@ def test_task_agent_empty_window():
     provider = _provider("user_001")
     bundle = provider.bundle("user_001")
     bundle.repository.create(_memory("an old memory", at=time.time() - 86400 * 30))
-    report = TaskAgent(
-        bundle.repository, bundle.manager, user_id="user_001", days=7
-    ).run()
+    report = TaskAgent(bundle.repository, bundle.manager, user_id="user_001", days=7).run()
     assert report["memories_covered"] == 0
     assert report["stored_memory_id"] is None  # nothing to summarize
 
@@ -217,9 +205,7 @@ def test_task_agent_empty_window():
 def test_task_agent_optional_llm_rewrite():
     provider = _provider("user_001")
     bundle = provider.bundle("user_001")
-    bundle.repository.create(
-        _memory("Worked on the dashboard.", category="work", at=time.time() - 50)
-    )
+    bundle.repository.create(_memory("Worked on the dashboard.", category="work", at=time.time() - 50))
     calls = []
 
     class FakeLLM:
@@ -247,10 +233,13 @@ def test_task_agent_optional_llm_rewrite():
 
 @pytest.fixture
 def app(monkeypatch):
+    # Automatic jobs only register for a configured startup username.
+    monkeypatch.setenv("NMD_BACKGROUND_USER", "user_001")
     provider = InMemoryServiceProvider()
     provider.create_user("user_001")
+    token, _ = provider.registry().issue_token("user_001", name="test")
     app = create_app(provider=provider, config=ServiceConfig())
-    with TestClient(app) as client:
+    with TestClient(app, headers={"Authorization": f"Bearer {token}"}) as client:
         yield client
 
 
@@ -335,9 +324,7 @@ def test_job_state_restores_after_restart():
     restarted = BackgroundScheduler(store=store)
     restarted.register("task_weekly_summary", job_fn, "* * * * *")
     restarted._hydrate_state()
-    snap = {j["job_id"]: j for j in restarted.snapshot()["jobs"]}[
-        "task_weekly_summary"
-    ]
+    snap = {j["job_id"]: j for j in restarted.snapshot()["jobs"]}["task_weekly_summary"]
     assert snap["runs"] == 1
     assert snap["last_run"] is not None
     assert snap["last_result"] == {"summary": "weekly report"}

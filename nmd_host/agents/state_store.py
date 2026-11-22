@@ -24,11 +24,9 @@ logger = logging.getLogger("nmd_host.agents.state_store")
 class JobStateStore(Protocol):
     """Storage for scheduler job state, keyed by job id."""
 
-    def load(self) -> Dict[str, dict]:
-        ...  # pragma: no cover - protocol
+    def load(self) -> Dict[str, dict]: ...  # pragma: no cover - protocol
 
-    def save(self, job_id: str, state: Dict[str, Any]) -> None:
-        ...  # pragma: no cover - protocol
+    def save(self, job_id: str, state: Dict[str, Any]) -> None: ...  # pragma: no cover - protocol
 
 
 class InMemoryJobStateStore:
@@ -78,9 +76,7 @@ class NebulonDBJobStateStore:
             doc = self._parse_doc(record)
             if doc and doc.get("job_id"):
                 states[doc["job_id"]] = {
-                    key: doc[key]
-                    for key in ("last_run", "last_result", "last_error", "runs")
-                    if key in doc
+                    key: doc[key] for key in ("last_run", "last_result", "last_error", "runs") if key in doc
                 }
         return states
 
@@ -97,9 +93,7 @@ class NebulonDBJobStateStore:
             record = None
         if record is not None:
             try:
-                self._api.delete_record(
-                    self.CORPUS, self.SEGMENT, "cosmos", record["_id"]
-                )
+                self._api.delete_record(self.CORPUS, self.SEGMENT, "cosmos", record["_id"])
             except Exception:
                 pass
         payload = {"job_id": job_id}

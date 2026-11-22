@@ -28,14 +28,18 @@ curl -X POST http://localhost:9696/api/NebulonMind/user/create_user \
   -H 'Content-Type: application/json' \
   -d '{"username": "my_agent"}'
 
-# 2. every route expects the username as a query parameter
-curl 'http://localhost:9696/api/NebulonMind/search?query=python&user_id=my_agent'
+# 2. every route expects the username as a query parameter PLUS its token
+#    (the entry token is returned once by step 1 — save it)
+curl 'http://localhost:9696/api/NebulonMind/search?query=python&user_id=my_agent' \
+  -H 'Authorization: Bearer <token>'
 ```
 
 There is **no auto-registration**: an unknown username gets `403`.
-Authentication is **optional**: set `NMD_API_AUTH_TOKEN` to require
-`Authorization: Bearer <token>` on every API call (health/metrics/OpenAPI
-stay public). Isolation is data partitioning, not security; protect the port yourself.
+Authentication is **per-user tokens** (no shared secret): `POST /user/create_user`
+returns an entry token shown once; mint more via `POST /user/tokens` (revocable,
+optionally scoped) or `nebulonmind token <username>` on the server. Every data
+route requires `Authorization: Bearer <token>` (health/metrics/OpenAPI stay
+public); tokens are owner-bound (`?user_id=` must match) and scope-checked.
 
 ## Pattern 1 — Delegate chat (agent runtime)
 

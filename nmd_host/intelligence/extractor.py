@@ -16,8 +16,7 @@ class MemoryExtractor(Protocol):
     persists.
     """
 
-    def extract(self, conversation: Conversation) -> List[MemoryDecision]:
-        ...
+    def extract(self, conversation: Conversation) -> List[MemoryDecision]: ...
 
 
 __all__ = ["MemoryExtractor"]

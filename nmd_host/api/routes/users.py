@@ -7,7 +7,17 @@ import logging
 from fastapi import APIRouter, Body, HTTPException, Query, Request
 
 from nmd_host.core.registry import UserNotFoundError
-from ..schemas import UserCreateRequest, UserData, UserEnvelope
+from ..helpers import SCOPE_ADMIN_TOKENS, bundle_for
+from ..schemas import (
+    TokenCreateRequest,
+    TokenData,
+    TokenEnvelope,
+    TokenListData,
+    TokenListEnvelope,
+    UserCreateRequest,
+    UserData,
+    UserEnvelope,
+)
 
 logger = logging.getLogger("nmd_host.api.routes.users")
 
@@ -43,15 +53,100 @@ def create_user(
         user_id, created = provider.create_user(username)
     except Exception as exc:  # defensive: wrap generic registry failures
         logger.warning("create_user(%r) failed: %s", username, exc)
-        raise HTTPException(
-            status_code=503, detail="user registry unavailable"
-        ) from exc
+        raise HTTPException(status_code=503, detail="user registry unavailable") from exc
+    token = token_id = None
+    save_required = False
+    if created:
+        # Entry token (multi-token model): shown ONCE, client must save now.
+        try:
+            token, public = provider.registry().issue_token(username, name="initial")
+            token_id = public.get("token_id", "")
+            save_required = True
+        except Exception as exc:  # token issue must not fail registration
+            logger.warning("create_user(%r) entry token failed: %s", username, exc)
     return UserEnvelope(
-        message=(
-            f"user {username!r} created" if created
-            else f"user {username!r} already registered"
+        message=(f"user {username!r} created" if created else f"user {username!r} already registered"),
+        data=UserData(
+            username=username,
+            user_id=user_id,
+            created=created,
+            token=token,
+            token_id=token_id,
+            save_required=save_required,
         ),
-        data=UserData(username=username, user_id=user_id, created=created),
+    )
+
+
+@router.get(
+    "/api/NebulonMind/user/tokens",
+    tags=["User"],
+    summary="List a user's API tokens (no secrets)",
+    response_model=TokenListEnvelope,
+)
+def list_tokens(
+    request: Request,
+    user_id: str = Query(..., min_length=1, description="Registered NebulonMind username"),
+) -> TokenListEnvelope:
+    bundle_for(request.app.state.provider, user_id, request, require=SCOPE_ADMIN_TOKENS)
+    try:
+        tokens = request.app.state.provider.registry().list_tokens(user_id)
+    except UserNotFoundError:
+        raise HTTPException(status_code=404, detail=f"user {user_id!r} not registered") from None
+    return TokenListEnvelope(
+        message=f"{len(tokens)} token(s)",
+        data=TokenListData(username=user_id, tokens=[TokenData(**t) for t in tokens]),
+    )
+
+
+@router.post(
+    "/api/NebulonMind/user/tokens",
+    tags=["User"],
+    summary="Create a new API token (plaintext shown once)",
+    response_model=TokenEnvelope,
+    responses={409: {"description": "duplicate name / limit reached"}},
+)
+def create_token(
+    request: Request,
+    body: TokenCreateRequest = Body(..., description="Token label + scopes"),
+    user_id: str = Query(..., min_length=1, description="Registered NebulonMind username"),
+) -> TokenEnvelope:
+    bundle_for(request.app.state.provider, user_id, request, require=SCOPE_ADMIN_TOKENS)
+    try:
+        plaintext, public = request.app.state.provider.registry().issue_token(
+            user_id,
+            name=body.name,
+            scopes=list(body.scopes or []),
+            expires_at=body.expires_at,
+        )
+    except UserNotFoundError:
+        raise HTTPException(status_code=404, detail=f"user {user_id!r} not registered") from None
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    data = TokenData(**public, token=plaintext, save_required=True)
+    return TokenEnvelope(message="token created — copy now, shown once", data=data)
+
+
+@router.delete(
+    "/api/NebulonMind/user/tokens/{token_id}",
+    tags=["User"],
+    summary="Revoke a user's API token",
+    response_model=TokenEnvelope,
+)
+def revoke_token(
+    request: Request,
+    token_id: str,
+    user_id: str = Query(..., min_length=1, description="Registered NebulonMind username"),
+) -> TokenEnvelope:
+    bundle_for(request.app.state.provider, user_id, request, require=SCOPE_ADMIN_TOKENS)
+    try:
+        ok = request.app.state.provider.registry().revoke_token(user_id, token_id)
+    except UserNotFoundError:
+        raise HTTPException(status_code=404, detail=f"user {user_id!r} not registered") from None
+    if not ok:
+        raise HTTPException(status_code=404, detail=f"token {token_id!r} not found")
+    return TokenEnvelope(
+        message=f"token {token_id!r} revoked",
+        data=TokenData(token_id=token_id, name="", revoked=True),
     )
 
 

@@ -37,9 +37,7 @@ class GeminiProvider(BaseLLMProvider):
             response = self._client.models.generate_content(
                 model=self.model,
                 contents=prompt,
-                config=genai.types.GenerateContentConfig(
-                    system_instruction=system, temperature=temperature
-                ),
+                config=genai.types.GenerateContentConfig(system_instruction=system, temperature=temperature),
             )
         except Exception as exc:
             raise _classify_sdk_error(exc) from exc

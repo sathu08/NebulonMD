@@ -33,18 +33,13 @@ def test_conversation_to_memory_to_recall(api_client, unique_user):
     assert results
     skill = next(r for r in results if r.classification.category == "skill")
     assert "Python" in skill.entities
-    assert any(
-        r.target == "Python" and r.relation == "HAS_SKILL"
-        for r in skill.relationships
-    )
+    assert any(r.target == "Python" and r.relation == "HAS_SKILL" for r in skill.relationships)
 
 
 def test_weak_memories_are_not_stored(api_client, unique_user):
     mind = build_mind(unique_user, api_client)
     intelligence = MemoryIntelligence(mind, user_id=unique_user)
-    conversation = Conversation.from_user_message(
-        "Hello there! I think the weather is nice today. My name is Sathya."
-    )
+    conversation = Conversation.from_user_message("Hello there! I think the weather is nice today. My name is Sathya.")
     intelligence.process(conversation)
 
     fresh = build_mind(unique_user, api_client)
@@ -62,8 +57,5 @@ def test_graph_has_relationship_edges(api_client, unique_user):
     edges = fresh.graph.count_edges()
     assert edges >= 4  # HAS_ENTITY x3 + HAS_SKILL (edges idempotent across reads)
 
-    skill = next(
-        m for m in fresh.recall("python skill", top_k=5)
-        if m.classification.category == "skill"
-    )
+    skill = next(m for m in fresh.recall("python skill", top_k=5) if m.classification.category == "skill")
     assert set(fresh.graph.entities_of(skill.memory_id)) >= {"Sathya", "Python"}

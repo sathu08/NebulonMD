@@ -66,11 +66,7 @@ def candidate_to_memory(
     retention = retention_for(candidate.category)
     lifecycle = Lifecycle(
         retention_policy=retention,
-        expires_at=(
-            _temporary_expires_at()
-            if retention is RetentionPolicy.TEMPORARY
-            else None
-        ),
+        expires_at=(_temporary_expires_at() if retention is RetentionPolicy.TEMPORARY else None),
     )
     return Memory(
         user_id=user_id,

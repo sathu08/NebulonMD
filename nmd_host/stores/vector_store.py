@@ -109,9 +109,7 @@ class VectorStore:
     def record_id_of(self, memory_id: str) -> Optional[int]:
         """Orbit record id for a memory, or None if it has no embedding."""
         for record in self._api.get_data(self.CORPUS, self._segment, "orbit"):
-            if (record.get("label") == memory_id) or (
-                (record.get("metadata") or {}).get("label") == memory_id
-            ):
+            if (record.get("label") == memory_id) or ((record.get("metadata") or {}).get("label") == memory_id):
                 return record.get("id")
         return None
 

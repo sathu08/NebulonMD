@@ -68,6 +68,7 @@ def _env_float_first(*names: str, default: float = 0.0) -> float:
 try:
     from dotenv import load_dotenv
 except ImportError:  # pragma: no cover - minimal fallback parser
+
     def load_dotenv(path: str = ".env", override: bool = False, **kwargs) -> bool:
         """Read KEY=VALUE lines from a dotenv file into ``os.environ``."""
         env_file = Path(path)
@@ -92,7 +93,6 @@ _SECRET_KEYS = frozenset(
         "NEBULONDB_USERNAME",
         "NEBULONDB_PASSWORD",
         "NMD_LLM_API_KEY",
-        "NMD_API_AUTH_TOKEN",
         "OPENAI_API_KEY",
         "ANTHROPIC_API_KEY",
         "GEMINI_API_KEY",
@@ -147,9 +147,9 @@ def _env_aliases(key: str) -> tuple[str, ...]:
     aliases: list[str] = []
     for short, legacy in _ENV_ALIAS_PAIRS:
         if key.startswith(short):
-            aliases.append(legacy + key[len(short):])
+            aliases.append(legacy + key[len(short) :])
         elif key.startswith(legacy):
-            aliases.append(short + key[len(legacy):])
+            aliases.append(short + key[len(legacy) :])
     return tuple(aliases)
 
 
@@ -179,9 +179,7 @@ def _load_cfg(cfg_path: Path | None = None, override: bool = False) -> bool:
             if key in _SECRET_KEYS:
                 continue
             value = value.strip()
-            explicitly_set = key in os.environ or any(
-                alias in os.environ for alias in _env_aliases(key)
-            )
+            explicitly_set = key in os.environ or any(alias in os.environ for alias in _env_aliases(key))
             if override or not explicitly_set:
                 os.environ[key] = value
                 loaded = True

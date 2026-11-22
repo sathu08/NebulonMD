@@ -17,6 +17,7 @@ from nmd_host.core.models import Provenance, Relationship
 
 Role = Literal["user", "assistant", "system"]
 
+
 class MemoryCategory(str, Enum):
     IDENTITY = "identity"
     PREFERENCE = "preference"
@@ -59,11 +60,7 @@ class Conversation(BaseModel):
     @classmethod
     def from_text(cls, text: str, role: Role = "user") -> "Conversation":
         """Split raw text into sentence-sized turns (one turn per line)."""
-        turns = [
-            Turn(role=role, content=line)
-            for line in text.splitlines()
-            if line.strip()
-        ]
+        turns = [Turn(role=role, content=line) for line in text.splitlines() if line.strip()]
         return cls(turns=turns)
 
 

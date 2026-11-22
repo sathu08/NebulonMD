@@ -7,7 +7,7 @@ import logging
 from fastapi import APIRouter, Body, HTTPException, Query, Request
 
 from nmd_host.utils.constants import DEFAULT_USERNAME
-from ..helpers import bundle_for
+from ..helpers import SCOPE_WRITE, bundle_for
 from ..schemas import (
     EvaluationData,
     EvaluationDatasetData,
@@ -28,8 +28,7 @@ router = APIRouter()
     tags=["Evaluation"],
     summary="Bundled evaluation dataset",
     description=(
-        "Returns the bundled benchmark dataset (memory_test_v1) that "
-        "POST /evaluation/run evaluates by default."
+        "Returns the bundled benchmark dataset (memory_test_v1) that POST /evaluation/run evaluates by default."
     ),
     response_model=EvaluationDatasetEnvelope,
 )
@@ -87,14 +86,14 @@ def evaluation_run(
         logger.warning("evaluation run unavailable: %s", exc)
         raise HTTPException(
             status_code=503,
-            detail=(
-                "evaluation requires an LLM provider (set NMD_LLM_PROVIDER "
-                "and the matching key/model)"
-            ),
+            detail=("evaluation requires an LLM provider (set NMD_LLM_PROVIDER and the matching key/model)"),
         ) from exc
-    bundle = bundle_for(request.app.state.provider, user_id)
+    bundle = bundle_for(request.app.state.provider, user_id, request, require=SCOPE_WRITE)
     runner = EvaluationRunner(
-        llm, bundle.repository, bundle.manager, user_id=bundle.user_id,
+        llm,
+        bundle.repository,
+        bundle.manager,
+        user_id=bundle.user_id,
         top_k=body.top_k,
     )
     items = body.items if body.items is not None else load_dataset()
@@ -108,8 +107,6 @@ def evaluation_run(
         data=EvaluationData(
             dataset=body.dataset,
             metrics=EvaluationMetrics(**report["metrics"]),
-            results=[
-                EvaluationItemData(**item) for item in report["results"]
-            ],
+            results=[EvaluationItemData(**item) for item in report["results"]],
         ),
     )

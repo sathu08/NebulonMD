@@ -71,15 +71,11 @@ def load_dataset(path: Optional[Path] = None) -> List[dict]:
 
 
 def _safe_user(user_id: str) -> str:
-    cleaned = "".join(
-        c if (c.isalnum() or c in ("-", "_")) else "_" for c in str(user_id or "")
-    ).strip("_")
+    cleaned = "".join(c if (c.isalnum() or c in ("-", "_")) else "_" for c in str(user_id or "")).strip("_")
     return cleaned or "anonymous"
 
 
-def save_report(
-    report: dict, dataset_name: str = "dataset", user_id: str = ""
-) -> Path:
+def save_report(report: dict, dataset_name: str = "dataset", user_id: str = "") -> Path:
     """Persist a run's report as ``evaluation_reports/<user>/<dataset>-<timestamp>.json``."""
     user_dir = REPORTS_DIR / _safe_user(user_id)
     user_dir.mkdir(parents=True, exist_ok=True)
@@ -206,52 +202,33 @@ class EvaluationRunner:
         # Retrieval accuracy measured independently of the agent.
         if expected_tool == "recall":
             try:
-                memories = self._manager.retrieve(
-                    question, top_k=self._top_k, user_id=self._user_id
-                )
-                result["retrieval_ok"] = self._memory_hit(
-                    expected_memory or expected_answer, memories
-                )
-                retrieved_texts = [
-                    str(getattr(m.content, "text", "") or "") for m in memories
-                ]
+                memories = self._manager.retrieve(question, top_k=self._top_k, user_id=self._user_id)
+                result["retrieval_ok"] = self._memory_hit(expected_memory or expected_answer, memories)
+                retrieved_texts = [str(getattr(m.content, "text", "") or "") for m in memories]
             except Exception as exc:  # defensive: never fail the whole run
                 result["retrieval_ok"] = False
                 result["error"] = f"retrieval: {type(exc).__name__}: {exc}"
 
         started = time.monotonic()
         try:
-            tools = build_memory_toolkit(
-                self._repository, self._manager, self._user_id
-            )
+            tools = build_memory_toolkit(self._repository, self._manager, self._user_id)
             runtime = AgentRuntime(self._llm, tools, self._agent_config)
             data = runtime.chat(question)
             result["answer"] = data.answer
             result["actual_tools"] = [t.tool for t in data.tool_calls]
-            result["latency_ms"] = round(
-                (time.monotonic() - started) * 1000.0, 2
-            )
+            result["latency_ms"] = round((time.monotonic() - started) * 1000.0, 2)
             if data.trace is not None and data.trace.llm is not None:
                 result["tokens"] = data.trace.llm.tokens
-            result["tool_ok"] = self._tool_ok(
-                expected_tool, result["actual_tools"]
-            )
+            result["tool_ok"] = self._tool_ok(expected_tool, result["actual_tools"])
             # answer_ok is only meaningful where an expected answer exists
             # (unknown questions are scored by hallucination/decline instead).
-            result["answer_ok"] = (
-                _answer_ok(expected_answer, data.answer)
-                if item.get("type") == "known"
-                else None
-            )
+            result["answer_ok"] = _answer_ok(expected_answer, data.answer) if item.get("type") == "known" else None
             result["declines_answer"] = _declines(data.answer)
             # What actually ran vs. router intent (suggestion #1; intent
             # was recorded before the try so it survives LLM errors), plus
             # the grounding verdict over independently retrieved memories
             # (suggestions #2 + #3).
-            result["router_forced"] = (
-                result["router_says"] == "recall"
-                and "recall" in result["actual_tools"]
-            )
+            result["router_forced"] = result["router_says"] == "recall" and "recall" in result["actual_tools"]
             result["grounding_verdict"] = grounding_verdict(
                 data.answer,
                 retrieved_texts,
@@ -261,9 +238,7 @@ class EvaluationRunner:
             result["grounded"] = result["grounding_verdict"] == SUPPORTED
         except Exception as exc:  # defensive: one bad item must not kill the run
             result["error"] = f"agent: {type(exc).__name__}: {exc}"
-            result["latency_ms"] = round(
-                (time.monotonic() - started) * 1000.0, 2
-            )
+            result["latency_ms"] = round((time.monotonic() - started) * 1000.0, 2)
         return result
 
     @staticmethod

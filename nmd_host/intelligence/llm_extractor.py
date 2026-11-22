@@ -92,9 +92,7 @@ class LLMExtractor:
             if sanitized is not None:
                 decisions.append(sanitized)
         if self.min_confidence > 0.0:
-            decisions = [
-                d for d in decisions if d.candidate.confidence >= self.min_confidence
-            ]
+            decisions = [d for d in decisions if d.candidate.confidence >= self.min_confidence]
         _stamp_provenance(decisions, conversation)
         result = decisions[: self.max_decisions]
         if not result:
@@ -106,9 +104,7 @@ class LLMExtractor:
         return result
 
 
-def _stamp_provenance(
-    decisions: List[MemoryDecision], conversation: Conversation
-) -> None:
+def _stamp_provenance(decisions: List[MemoryDecision], conversation: Conversation) -> None:
     """Tie accepted candidates back to the producing session/conversation."""
     session_id = conversation.session_id
     conversation_id = conversation.conversation_id

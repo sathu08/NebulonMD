@@ -47,12 +47,77 @@ def _random_user_id() -> str:
     return f"user_{uuid.uuid4().hex[:8]}"
 
 
+# ---------------------------------------------------------------------- #
+# Per-user API tokens (multi-token, GitHub-PAT style)                    #
+# ---------------------------------------------------------------------- #
+
+TOKEN_PREFIX = "nmd_"
+MAX_TOKENS_PER_USER = 10
+
+
+def _new_token_plaintext() -> str:
+    import secrets as _secrets
+
+    return f"{TOKEN_PREFIX}{_secrets.token_urlsafe(32)}"
+
+
+def _new_token_id() -> str:
+    return f"tok_{uuid.uuid4().hex[:8]}"
+
+
+def _hash_token(plaintext: str) -> str:
+    import hashlib as _hashlib
+
+    return _hashlib.sha256((plaintext or "").encode("utf-8")).hexdigest()
+
+
+def _token_prefix(plaintext: str) -> str:
+    core = plaintext or ""
+    if core.startswith(TOKEN_PREFIX):
+        core = core[len(TOKEN_PREFIX) :]
+    return core[:8]
+
+
+def _stale_last_used(last_used_at, now_iso: str, max_age_seconds: int = 3600) -> bool:
+    """True when a token's ``last_used_at`` needs rewriting.
+
+    Throttles writes: at most one stamp per token per hour so verification
+    (which runs on every authenticated request) stays a cheap read.
+    """
+    if not last_used_at:
+        return True
+    try:
+        from datetime import datetime, timezone as _tz
+
+        prev = datetime.fromisoformat(str(last_used_at))
+        now = datetime.fromisoformat(now_iso)
+        if prev.tzinfo is None:
+            prev = prev.replace(tzinfo=_tz.utc)
+        if now.tzinfo is None:
+            now = now.replace(tzinfo=_tz.utc)
+        return (now - prev).total_seconds() >= max_age_seconds
+    except Exception:
+        return True
+
+
+def _public_token(doc: Dict) -> Dict:
+    """Strip secrets for API responses (never leak hash/plaintext)."""
+    return {
+        "token_id": doc.get("token_id", ""),
+        "name": doc.get("name", ""),
+        "prefix": doc.get("prefix", ""),
+        "scopes": list(doc.get("scopes") or []),
+        "created_at": doc.get("created_at", ""),
+        "expires_at": doc.get("expires_at"),
+        "last_used_at": doc.get("last_used_at"),
+        "revoked": bool(doc.get("revoked", False)),
+    }
+
+
 class UserRegistry(ABC):
     """Identity contract: bootstrap / create_user / resolve / verify."""
 
-    def __init__(
-        self, corpus: str = "nmd_Secrets", segment: str = "Authentication"
-    ) -> None:
+    def __init__(self, corpus: str = "nmd_Secrets", segment: str = "Authentication") -> None:
         self.corpus = corpus
         self.segment = segment
 
@@ -79,6 +144,36 @@ class UserRegistry(ABC):
         """Gate for every operation: resolve (raise on unregistered)."""
         return self.resolve(username)
 
+    # -- per-user tokens (multi-token) ---------------------------------- #
+    def issue_token(
+        self,
+        username: str,
+        name: str = "initial",
+        scopes: Optional[List[str]] = None,
+        expires_at: Optional[str] = None,
+    ) -> Tuple[str, Dict]:
+        """Create a new token for a registered user, returning (plaintext, public)."""
+        raise NotImplementedError
+
+    def list_tokens(self, username: str) -> List[Dict]:
+        """Public token metadata for a user (never hashes/plaintext)."""
+        raise NotImplementedError
+
+    def revoke_token(self, username: str, token_id: str) -> bool:
+        """Mark a token revoked; True when found."""
+        raise NotImplementedError
+
+    def verify_token(self, plaintext: str) -> Optional[Dict]:
+        """Validate a presented token -> {username, unique_id, token_id, scopes} or None."""
+        raise NotImplementedError
+
+    def user_has_tokens(self, username: str) -> bool:
+        """True when the user owns at least one non-revoked token."""
+        try:
+            return any(not t.get("revoked") for t in self.list_tokens(username))
+        except Exception:
+            return False
+
 
 class NebulonDBUserRegistry(UserRegistry):
     """Production registry persisted via the NebulonDB REST API."""
@@ -93,9 +188,21 @@ class NebulonDBUserRegistry(UserRegistry):
         self._api = client
 
     def bootstrap(self) -> None:
-        self._api.ensure_segment(
-            self.corpus, self.segment, "cosmos", set_columns=["text"]
-        )
+        self._api.ensure_segment(self.corpus, self.segment, "cosmos", set_columns=["text"])
+
+    def _raw_rows(self) -> List[Dict]:
+        """All decoded rows plus backend ``_id`` (for delete/revoke)."""
+        rows: List[Dict] = []
+        for record in self._api.get_data(self.corpus, self.segment, "cosmos"):
+            try:
+                doc = json.loads(record.get("text") or "")
+            except (TypeError, ValueError):
+                continue
+            if isinstance(doc, dict):
+                doc = dict(doc)
+                doc["_backend_id"] = record.get("_id")
+                rows.append(doc)
+        return rows
 
     def _records(self) -> List[Dict]:
         """Decode the identity rows stored in the COSMOS `text` column.
@@ -105,17 +212,146 @@ class NebulonDBUserRegistry(UserRegistry):
         identity ``{username, unique_id}`` pair is JSON-encoded into ``text``
         exactly like ``TruthStore`` does for memory documents. Rows that are
         not valid JSON objects (e.g. a seeded placeholder or legacy flat
-        rows) are skipped.
+        rows) are skipped. Token rows (``kind=="token"``) are excluded here.
         """
         rows: List[Dict] = []
-        for record in self._api.get_data(self.corpus, self.segment, "cosmos"):
-            try:
-                doc = json.loads(record.get("text") or "")
-            except (TypeError, ValueError):
+        for doc in self._raw_rows():
+            if doc.get("kind") == "token":
                 continue
-            if isinstance(doc, dict) and "username" in doc and "unique_id" in doc:
+            if "username" in doc and "unique_id" in doc:
                 rows.append(doc)
         return rows
+
+    def _token_docs(self) -> List[Dict]:
+        docs: List[Dict] = []
+        for doc in self._raw_rows():
+            if doc.get("kind") == "token" and doc.get("token_hash"):
+                docs.append(doc)
+        return docs
+
+    def issue_token(
+        self,
+        username: str,
+        name: str = "initial",
+        scopes: Optional[List[str]] = None,
+        expires_at: Optional[str] = None,
+    ) -> Tuple[str, Dict]:
+        from datetime import datetime, timezone as _tz
+
+        username = (username or "").strip()
+        unique_id = self.resolve(username)  # raises when unregistered
+        name = (name or "initial").strip() or "initial"
+        existing = [d for d in self._token_docs() if d.get("username") == username and not d.get("revoked")]
+        if len(existing) >= MAX_TOKENS_PER_USER:
+            raise ValueError(f"token limit reached ({MAX_TOKENS_PER_USER}/user)")
+        if any(d.get("name") == name and not d.get("revoked") for d in existing):
+            raise ValueError(f"token name {name!r} already exists")
+        plaintext = _new_token_plaintext()
+        now = datetime.now(_tz.utc).isoformat()
+        doc = {
+            "kind": "token",
+            "token_id": _new_token_id(),
+            "username": username,
+            "unique_id": unique_id,
+            "name": name,
+            "token_hash": _hash_token(plaintext),
+            "prefix": _token_prefix(plaintext),
+            "scopes": list(scopes or []),
+            "created_at": now,
+            "expires_at": expires_at,
+            "last_used_at": None,
+            "revoked": False,
+        }
+        self._api.load_segment(
+            self.corpus,
+            self.segment,
+            "cosmos",
+            records=[{"text": json.dumps(doc)}],
+            set_columns=["text"],
+        )
+        return plaintext, _public_token(doc)
+
+    def list_tokens(self, username: str) -> List[Dict]:
+        username = (username or "").strip()
+        self.resolve(username)  # raises when unregistered
+        return [_public_token(d) for d in self._token_docs() if d.get("username") == username]
+
+    def revoke_token(self, username: str, token_id: str) -> bool:
+        username = (username or "").strip()
+        self.resolve(username)
+        found = False
+        for doc in self._token_docs():
+            if doc.get("username") != username or doc.get("token_id") != token_id:
+                continue
+            found = True
+            if doc.get("revoked"):
+                continue
+            backend_id = doc.pop("_backend_id", None)
+            if backend_id is not None:
+                try:
+                    self._api.delete_record(self.corpus, self.segment, "cosmos", backend_id)
+                except Exception:
+                    pass
+            doc["revoked"] = True
+            doc.pop("_backend_id", None)
+            self._api.load_segment(
+                self.corpus,
+                self.segment,
+                "cosmos",
+                records=[{"text": json.dumps(doc)}],
+                set_columns=["text"],
+            )
+        return found
+
+    def verify_token(self, plaintext: str) -> Optional[Dict]:
+        if not plaintext or not str(plaintext).startswith(TOKEN_PREFIX):
+            return None
+        want = _hash_token(str(plaintext))
+        from datetime import datetime, timezone as _tz
+
+        now_iso = datetime.now(_tz.utc).isoformat()
+        for doc in self._token_docs():
+            if doc.get("revoked"):
+                continue
+            import hmac as _hmac
+
+            if not _hmac.compare_digest(str(doc.get("token_hash", "")), want):
+                continue
+            expires_at = doc.get("expires_at")
+            if expires_at and str(expires_at) <= now_iso and len(str(expires_at)) >= 10:
+                # naive ISO comparison is sufficient for UTC isoformat expiry
+                try:
+                    if str(expires_at) < now_iso:
+                        continue
+                except Exception:
+                    pass
+            # Stamp last use (throttled, best-effort — auth never fails here).
+            if _stale_last_used(doc.get("last_used_at"), now_iso):
+                try:
+                    backend_id = doc.pop("_backend_id", None)
+                    if backend_id is not None:
+                        try:
+                            self._api.delete_record(self.corpus, self.segment, "cosmos", backend_id)
+                        except Exception:
+                            pass
+                    doc["last_used_at"] = now_iso
+                    doc.pop("_backend_id", None)
+                    self._api.load_segment(
+                        self.corpus,
+                        self.segment,
+                        "cosmos",
+                        records=[{"text": json.dumps(doc)}],
+                        set_columns=["text"],
+                    )
+                except Exception:
+                    pass
+            return {
+                "username": doc.get("username", ""),
+                "unique_id": doc.get("unique_id", ""),
+                "token_id": doc.get("token_id", ""),
+                "scopes": list(doc.get("scopes") or []),
+            }
+        return None
 
     def create_user(self, username: str) -> Tuple[str, bool]:
         username = (username or "").strip()
@@ -127,9 +363,7 @@ class NebulonDBUserRegistry(UserRegistry):
             self.corpus,
             self.segment,
             "cosmos",
-            records=[
-                {"text": json.dumps({"username": username, "unique_id": unique_id})}
-            ],
+            records=[{"text": json.dumps({"username": username, "unique_id": unique_id})}],
             set_columns=["text"],
         )
         return unique_id, True
@@ -154,11 +388,11 @@ class NebulonDBUserRegistry(UserRegistry):
 class InMemoryUserRegistry(UserRegistry):
     """Dict-backed registry for offline tests (no NebulonDB)."""
 
-    def __init__(
-        self, corpus: str = "nmd_Secrets", segment: str = "Authentication"
-    ) -> None:
+    def __init__(self, corpus: str = "nmd_Secrets", segment: str = "Authentication") -> None:
         super().__init__(corpus=corpus, segment=segment)
         self._users: Dict[str, str] = {}
+        self._tokens: Dict[str, Dict] = {}  # token_hash -> full doc
+        self._by_id: Dict[str, str] = {}  # token_id -> token_hash
 
     def bootstrap(self) -> None:
         # No-op: identity state is held in memory.
@@ -180,6 +414,82 @@ class InMemoryUserRegistry(UserRegistry):
             raise UserNotFoundError(username)
         return unique_id
 
+    def issue_token(
+        self,
+        username: str,
+        name: str = "initial",
+        scopes: Optional[List[str]] = None,
+        expires_at: Optional[str] = None,
+    ) -> Tuple[str, Dict]:
+        from datetime import datetime, timezone as _tz
+
+        username = (username or "").strip()
+        unique_id = self.resolve(username)
+        name = (name or "initial").strip() or "initial"
+        live = [d for d in self._tokens.values() if d.get("username") == username and not d.get("revoked")]
+        if len(live) >= MAX_TOKENS_PER_USER:
+            raise ValueError(f"token limit reached ({MAX_TOKENS_PER_USER}/user)")
+        if any(d.get("name") == name for d in live):
+            raise ValueError(f"token name {name!r} already exists")
+        plaintext = _new_token_plaintext()
+        doc = {
+            "kind": "token",
+            "token_id": _new_token_id(),
+            "username": username,
+            "unique_id": unique_id,
+            "name": name,
+            "token_hash": _hash_token(plaintext),
+            "prefix": _token_prefix(plaintext),
+            "scopes": list(scopes or []),
+            "created_at": datetime.now(_tz.utc).isoformat(),
+            "expires_at": expires_at,
+            "last_used_at": None,
+            "revoked": False,
+        }
+        self._tokens[doc["token_hash"]] = doc
+        self._by_id[doc["token_id"]] = doc["token_hash"]
+        return plaintext, _public_token(doc)
+
+    def list_tokens(self, username: str) -> List[Dict]:
+        username = (username or "").strip()
+        self.resolve(username)
+        return [_public_token(d) for d in self._tokens.values() if d.get("username") == username]
+
+    def revoke_token(self, username: str, token_id: str) -> bool:
+        username = (username or "").strip()
+        self.resolve(username)
+        token_hash = self._by_id.get(token_id)
+        if token_hash is None:
+            return False
+        doc = self._tokens.get(token_hash)
+        if doc is None or doc.get("username") != username:
+            return False
+        doc["revoked"] = True
+        return True
+
+    def verify_token(self, plaintext: str) -> Optional[Dict]:
+        if not plaintext or not str(plaintext).startswith(TOKEN_PREFIX):
+            return None
+        doc = self._tokens.get(_hash_token(str(plaintext)))
+        if doc is None or doc.get("revoked"):
+            return None
+        from datetime import datetime, timezone as _tz
+
+        expires_at = doc.get("expires_at")
+        if expires_at:
+            try:
+                if str(expires_at) < datetime.now(_tz.utc).isoformat():
+                    return None
+            except Exception:
+                pass
+        doc["last_used_at"] = datetime.now(_tz.utc).isoformat()
+        return {
+            "username": doc.get("username", ""),
+            "unique_id": doc.get("unique_id", ""),
+            "token_id": doc.get("token_id", ""),
+            "scopes": list(doc.get("scopes") or []),
+        }
+
     @property
     def users(self) -> Dict[str, str]:
         """Registered username → unique_id mapping (test introspection)."""
@@ -188,7 +498,9 @@ class InMemoryUserRegistry(UserRegistry):
 
 __all__ = [
     "InMemoryUserRegistry",
+    "MAX_TOKENS_PER_USER",
     "NebulonDBUserRegistry",
+    "TOKEN_PREFIX",
     "UserNotFoundError",
     "UserRegistry",
 ]

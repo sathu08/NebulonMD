@@ -94,14 +94,7 @@ _DECLINE_MARKERS = (
 
 
 def _normalize(text: Any) -> str:
-    cleaned = (
-        str(text or "")
-        .replace("’", "'")
-        .replace("‘", "'")
-        .replace("“", '"')
-        .replace("”", '"')
-        .lower()
-    )
+    cleaned = str(text or "").replace("’", "'").replace("‘", "'").replace("“", '"').replace("”", '"').lower()
     return " ".join(cleaned.split())
 
 
@@ -179,8 +172,7 @@ def grounding_accuracy(results: List[dict]) -> float:
     if not scored:
         return 0.0
     return round(
-        sum(1 for r in scored if r.get("grounding_verdict") == SUPPORTED)
-        / len(scored),
+        sum(1 for r in scored if r.get("grounding_verdict") == SUPPORTED) / len(scored),
         4,
     )
 
@@ -191,13 +183,7 @@ def unsupported_rate(results: List[dict]) -> float:
     if not scored:
         return 0.0
     return round(
-        sum(
-            1
-            for r in scored
-            if r.get("grounding_verdict")
-            in (UNSUPPORTED_INFERENCE, CONTRADICTED)
-        )
-        / len(scored),
+        sum(1 for r in scored if r.get("grounding_verdict") in (UNSUPPORTED_INFERENCE, CONTRADICTED)) / len(scored),
         4,
     )
 

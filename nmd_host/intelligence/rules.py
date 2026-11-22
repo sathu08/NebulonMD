@@ -24,6 +24,7 @@ from .schemas import Conversation, MemoryCandidate, MemoryCategory, MemoryDecisi
 
 _SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+")
 
+
 def _clean_object(obj: str) -> str:
     obj = obj.strip().strip(",.!?;:").strip()
     if obj.lower().startswith("the "):
@@ -227,11 +228,7 @@ class RuleBasedExtractor:
                     entities.append(obj)
 
                 has_entities = bool(entities)
-                slots = (
-                    {"identity": {rule.slot: obj}}
-                    if rule.slot and obj
-                    else None
-                )
+                slots = {"identity": {rule.slot: obj}} if rule.slot and obj else None
                 candidate = MemoryCandidate(
                     text=sentence,
                     summary=_SUMMARY_TEMPLATES[rule.category].format(obj=obj) if obj else None,
@@ -239,9 +236,7 @@ class RuleBasedExtractor:
                     importance=importance_for(rule.category, has_entities),
                     confidence=confidence_for(rule.strength, has_entities),
                     entities=entities,
-                    relationships=build_relationships(
-                        rule.category, obj, subject=subject or DEFAULT_SUBJECT
-                    ),
+                    relationships=build_relationships(rule.category, obj, subject=subject or DEFAULT_SUBJECT),
                     subject=subject,
                     reasoning=f"rule:{rule.category.value}:{rule.regex[:40]}",
                     slots=slots,
@@ -256,8 +251,7 @@ class RuleBasedExtractor:
                         candidate=candidate,
                         should_remember=rule.strength >= self.min_strength,
                         reason=(
-                            "matched rule "
-                            f"{rule.category.value} (strength {rule.strength})"
+                            f"matched rule {rule.category.value} (strength {rule.strength})"
                             if rule.strength >= self.min_strength
                             else f"low signal (strength {rule.strength})"
                         ),
@@ -321,9 +315,7 @@ def _looks_named(obj: str) -> bool:
         return True
     from .entities import TECH_WHITELIST
 
-    return obj.lower() in TECH_WHITELIST or any(
-        term in obj.lower() for term in TECH_WHITELIST
-    )
+    return obj.lower() in TECH_WHITELIST or any(term in obj.lower() for term in TECH_WHITELIST)
 
 
 __all__ = ["Rule", "RULES", "RuleBasedExtractor", "split_sentences"]

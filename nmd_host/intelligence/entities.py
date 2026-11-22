@@ -45,18 +45,56 @@ TECH_WHITELIST = [
 ]
 
 _STOPWORDS = {
-    "i", "i'm", "my", "me", "the", "a", "an", "and", "or", "but",
-    "it", "this", "that", "these", "those", "we", "you", "they", "he",
-    "she", "there", "here", "today", "yesterday", "tomorrow", "last",
-    "next", "this", "my", "just", "actually", "however", "so", "now",
-    "when", "what", "who", "how", "why", "where", "to", "with", "from",
+    "i",
+    "i'm",
+    "my",
+    "me",
+    "the",
+    "a",
+    "an",
+    "and",
+    "or",
+    "but",
+    "it",
+    "this",
+    "that",
+    "these",
+    "those",
+    "we",
+    "you",
+    "they",
+    "he",
+    "she",
+    "there",
+    "here",
+    "today",
+    "yesterday",
+    "tomorrow",
+    "last",
+    "next",
+    "this",
+    "my",
+    "just",
+    "actually",
+    "however",
+    "so",
+    "now",
+    "when",
+    "what",
+    "who",
+    "how",
+    "why",
+    "where",
+    "to",
+    "with",
+    "from",
 }
 
 
 def _exact_case(text: str, term: str) -> str:
     """Return ``term`` as it actually appears in ``text``."""
     pos = text.lower().find(term.lower())
-    return text[pos: pos + len(term)] if pos >= 0 else term
+    return text[pos : pos + len(term)] if pos >= 0 else term
 
 
 def extract_entities(text: str) -> List[str]:

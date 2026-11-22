@@ -74,14 +74,20 @@ def _usage_common(response: Any, prompt: str, text: str, system: str | None = No
     try:
         u = response.get("usage", None) if isinstance(response, dict) else getattr(response, "usage", None)
         if isinstance(u, dict):
-            pairs = [("prompt_tokens", "completion_tokens"), ("input_tokens", "output_tokens"),
-                     ("prompt_token_count", "candidates_token_count")]
+            pairs = [
+                ("prompt_tokens", "completion_tokens"),
+                ("input_tokens", "output_tokens"),
+                ("prompt_token_count", "candidates_token_count"),
+            ]
             for a, b in pairs:
                 if isinstance(u.get(a), int) and isinstance(u.get(b), int):
                     return {"tokens_in": u[a], "tokens_out": u[b], "estimated": False}
         elif u is not None:
-            pairs = [("prompt_tokens", "completion_tokens"), ("input_tokens", "output_tokens"),
-                     ("prompt_token_count", "candidates_token_count")]
+            pairs = [
+                ("prompt_tokens", "completion_tokens"),
+                ("input_tokens", "output_tokens"),
+                ("prompt_token_count", "candidates_token_count"),
+            ]
             for a, b in pairs:
                 pin, pout = getattr(u, a, None), getattr(u, b, None)
                 if isinstance(pin, int) and isinstance(pout, int):
@@ -104,22 +110,33 @@ def _usage_common(response: Any, prompt: str, text: str, system: str | None = No
     return {"tokens_in": estimate_tokens(full_in), "tokens_out": estimate_tokens(text), "estimated": True}
 
 
-def _respond(provider: str, model: str, text: str, response: Any,
-             prompt: str, system: str | None = None) -> LLMResponse:
+def _respond(
+    provider: str, model: str, text: str, response: Any, prompt: str, system: str | None = None
+) -> LLMResponse:
     """One common build: native-or-estimate usage + log + LLMResponse."""
     usage = _usage_common(response, prompt, text, system)
-    _log_usage(provider, model, "complete",
-               usage["tokens_in"], usage["tokens_out"], usage["estimated"])
-    return LLMResponse(text=text, provider=provider,
-                       tokens_in=usage["tokens_in"], tokens_out=usage["tokens_out"],
-                       estimated=usage["estimated"])
+    _log_usage(provider, model, "complete", usage["tokens_in"], usage["tokens_out"], usage["estimated"])
+    return LLMResponse(
+        text=text,
+        provider=provider,
+        tokens_in=usage["tokens_in"],
+        tokens_out=usage["tokens_out"],
+        estimated=usage["estimated"],
+    )
 
 
 def _log_usage(provider: str, model: str, route: str, tokens_in: int, tokens_out: int, estimated: bool) -> None:
     # Lands in LOG_DIR/nebulonmind-*.log via the host stdout redirect.
-    usage_logger.info("llm_usage provider=%s model=%s route=%s tokens_in=%d tokens_out=%d tokens_total=%d estimated=%s",
-                      provider, model, route, tokens_in, tokens_out,
-                      tokens_in + tokens_out, str(estimated).lower())
+    usage_logger.info(
+        "llm_usage provider=%s model=%s route=%s tokens_in=%d tokens_out=%d tokens_total=%d estimated=%s",
+        provider,
+        model,
+        route,
+        tokens_in,
+        tokens_out,
+        tokens_in + tokens_out,
+        str(estimated).lower(),
+    )
 
 
 _CONFIG_ERROR = (
@@ -159,6 +176,7 @@ def _ensure_llm_env_from_cfg() -> None:
             return
         from configparser import ConfigParser
         from nmd_host.core.config import _default_cfg_path
+
         cfg_file = _default_cfg_path()
         if not cfg_file.exists():
             return
@@ -214,15 +232,8 @@ def _classify_sdk_error(exc: Exception) -> LLMProviderError:
     if "ratelimit" in name or message.startswith("429"):
         return LLMRateLimitError(f"LLM rate limit exceeded ({type(exc).__name__}: {message})")
     if "token" in name or "context" in name or "truncation" in name:
-        return LLMTokenLimitError(
-            f"LLM context/token limit reached ({type(exc).__name__}: {message})"
-        )
-    if (
-        "connection" in name
-        or "unavailable" in name
-        or "internalservererror" in name
-        or "connecttimeout" in name
-    ):
+        return LLMTokenLimitError(f"LLM context/token limit reached ({type(exc).__name__}: {message})")
+    if "connection" in name or "unavailable" in name or "internalservererror" in name or "connecttimeout" in name:
         return LLMUnavailableError(f"LLM provider unavailable ({type(exc).__name__}: {message})")
     return LLMProviderError(f"LLM provider error: {type(exc).__name__}: {message}")
 
@@ -230,8 +241,7 @@ def _classify_sdk_error(exc: Exception) -> LLMProviderError:
 class LLMProvider(Protocol):
     """Common contract: complete a prompt and parse structured JSON."""
 
-    def complete(self, prompt: str, *, system: str | None = None, temperature: float = 0.0) -> LLMResponse:
-        ...
+    def complete(self, prompt: str, *, system: str | None = None, temperature: float = 0.0) -> LLMResponse: ...
 
     def structured(self, prompt: str, schema: type[BaseModel]) -> dict:
         """Return the LLM reply parsed to a plain JSON dict.
@@ -263,9 +273,11 @@ class BaseLLMProvider:
         raw = self.complete(prompt, system=system, temperature=0.0)
         try:
             if isinstance(raw, LLMResponse):
-                self._last_usage = {"tokens_in": int(raw.tokens_in or 0),
-                                    "tokens_out": int(raw.tokens_out or 0),
-                                    "estimated": bool(raw.estimated)}
+                self._last_usage = {
+                    "tokens_in": int(raw.tokens_in or 0),
+                    "tokens_out": int(raw.tokens_out or 0),
+                    "estimated": bool(raw.estimated),
+                }
         except Exception:
             pass
         text = raw.text if isinstance(raw, LLMResponse) else raw
@@ -294,7 +306,7 @@ class BaseLLMProvider:
 
         # Fix common JSON issues
         text = text.replace(",}", "}").replace(",]", "]")
-        text = re.sub(r',\s*([}\]])', r'\1', text)
+        text = re.sub(r",\s*([}\]])", r"\1", text)
         text = text.replace("'", '"')  # Replace single quotes with double quotes
 
         # Handle common escape issues
@@ -324,7 +336,7 @@ class BaseLLMProvider:
         # Strategy 3: Extract JSON-like structures
         try:
             # Look for object-like patterns
-            pattern = r'\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}'
+            pattern = r"\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}"
             matches = re.findall(pattern, text)
             for match in matches:
                 try:

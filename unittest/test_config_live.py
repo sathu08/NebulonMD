@@ -24,8 +24,9 @@ def client(monkeypatch, tmp_path):
     _load_cfg(cfg_path, override=True)
     provider = InMemoryServiceProvider()
     provider.create_user("nmd_user_01")
+    token, _ = provider.registry().issue_token("nmd_user_01", name="test")
     app = create_app(provider=provider, config=ServiceConfig())
-    with TestClient(app) as c:
+    with TestClient(app, headers={"Authorization": f"Bearer {token}"}) as c:
         yield c
 
 

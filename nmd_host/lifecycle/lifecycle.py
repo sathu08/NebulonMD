@@ -82,9 +82,7 @@ def get_state(memory: Memory, now: Optional[datetime] = None) -> MemoryState:
 
 def memory_age(memory: Memory, now: Optional[datetime] = None) -> float:
     """Age in seconds since creation (falls back to last update)."""
-    reference = _aware(memory.lifecycle.created_at) or _aware(
-        memory.lifecycle.updated_at
-    )
+    reference = _aware(memory.lifecycle.created_at) or _aware(memory.lifecycle.updated_at)
     if reference is None:
         return 0.0
     current = _aware(now if now is not None else now_utc())
@@ -95,9 +93,7 @@ def time_since_access(memory: Memory, now: Optional[datetime] = None) -> float:
     """Idle time in seconds (last_accessed; falls back to last update)."""
     reference = _aware(memory.lifecycle.last_accessed)
     if reference is None:
-        reference = _aware(memory.lifecycle.updated_at) or _aware(
-            memory.lifecycle.created_at
-        )
+        reference = _aware(memory.lifecycle.updated_at) or _aware(memory.lifecycle.created_at)
     if reference is None:
         return 0.0
     current = _aware(now if now is not None else now_utc())

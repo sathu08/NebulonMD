@@ -26,9 +26,7 @@ def candidate(**kwargs):
         "importance": 0.8,
         "confidence": 0.9,
         "entities": ["Sathya", "Python"],
-        "relationships": [
-            {"source": "Sathya", "target": "Python", "relation": "HAS_SKILL"}
-        ],
+        "relationships": [{"source": "Sathya", "target": "Python", "relation": "HAS_SKILL"}],
     }
     defaults.update(kwargs)
     return MemoryCandidate(**defaults)
@@ -38,10 +36,9 @@ def candidate(**kwargs):
 # 2.4 engine                                                            #
 # --------------------------------------------------------------------- #
 
+
 def test_engine_remembers_only_accepted(engine):
-    conversation = Conversation.from_user_message(
-        "My name is Sathya. I think the weather is fine."
-    )
+    conversation = Conversation.from_user_message("My name is Sathya. I think the weather is fine.")
     decisions = engine.extract(conversation)
     assert len(decisions) == 1
     assert decisions[0].candidate.category is MemoryCategory.IDENTITY
@@ -49,9 +46,7 @@ def test_engine_remembers_only_accepted(engine):
 
 
 def test_engine_decide_returns_all_verdicts(engine):
-    conversation = Conversation.from_user_message(
-        "My name is Sathya. I think the weather is fine."
-    )
+    conversation = Conversation.from_user_message("My name is Sathya. I think the weather is fine.")
     decisions = engine.decide(conversation)
     assert len(decisions) == 2
     assert sum(1 for d in decisions if d.should_remember) == 1
@@ -60,6 +55,7 @@ def test_engine_decide_returns_all_verdicts(engine):
 # --------------------------------------------------------------------- #
 # 2.9 converter                                                         #
 # --------------------------------------------------------------------- #
+
 
 def test_candidate_to_memory_maps_all_fields():
     memory = candidate_to_memory(candidate(), user_id="user_001")
@@ -93,9 +89,7 @@ def test_converter_priority_boundaries():
 
 
 def test_converter_persists_slots_into_structured_data():
-    memory = candidate_to_memory(
-        candidate(slots={"identity": {"employer": "Apple"}}), user_id="u"
-    )
+    memory = candidate_to_memory(candidate(slots={"identity": {"employer": "Apple"}}), user_id="u")
     assert memory.content.structured_data["slots"] == {"identity": {"employer": "Apple"}}
     assert memory.content.structured_data["category"] == "skill"
 
@@ -116,10 +110,9 @@ def test_converter_roundtrip_through_truth_doc():
 # 2.13 validation                                                       #
 # --------------------------------------------------------------------- #
 
+
 def test_validation_drops_empty_text():
-    assert sanitize_decision(
-        {"candidate": {"text": "   ", "category": "skill"}, "should_remember": True}
-    ) is None
+    assert sanitize_decision({"candidate": {"text": "   ", "category": "skill"}, "should_remember": True}) is None
 
 
 def test_validation_drops_out_of_range_importance():
@@ -167,7 +160,5 @@ def test_validation_drops_relationship_with_empty_label():
 
 
 def test_validation_deduplicates():
-    decisions = validate_decisions(
-        [MemoryDecision(candidate=candidate()), MemoryDecision(candidate=candidate())]
-    )
+    decisions = validate_decisions([MemoryDecision(candidate=candidate()), MemoryDecision(candidate=candidate())])
     assert len(decisions) == 1

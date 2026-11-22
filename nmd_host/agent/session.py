@@ -14,11 +14,14 @@ import logging
 import threading
 import time
 import uuid
-from typing import Dict, List, Literal, Optional
+from typing import TYPE_CHECKING, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field
 
 from .schemas import AgentMessage
+
+if TYPE_CHECKING:  # pragma: no cover - typing only, avoids a runtime cycle
+    from .session_store import SessionStore
 
 logger = logging.getLogger("nmd_host.agent.session")
 
@@ -82,7 +85,9 @@ class AgentSessionManager:
         except Exception as exc:  # best-effort durability
             logger.warning(
                 "failed to persist agent session %s for user %s: %s",
-                session.session_id, session.user_id, exc,
+                session.session_id,
+                session.user_id,
+                exc,
             )
 
     def _store_delete(self, user_id: str, session_id: str) -> None:
@@ -93,7 +98,9 @@ class AgentSessionManager:
         except Exception as exc:  # best-effort durability
             logger.warning(
                 "failed to delete durable session %s for user %s: %s",
-                session_id, user_id, exc,
+                session_id,
+                user_id,
+                exc,
             )
 
     # ------------------------------------------------------------------ #
@@ -118,20 +125,19 @@ class AgentSessionManager:
             if key in self._sessions:
                 logger.warning(
                     "agent session %s already exists for user %s",
-                    session_id, user_id,
+                    session_id,
+                    user_id,
                 )
-                raise ValueError(
-                    f"agent session {session_id!r} already exists for user {user_id!r}"
-                )
+                raise ValueError(f"agent session {session_id!r} already exists for user {user_id!r}")
             self._prune_expired_locked(user_id)
             if self._active_count_locked(user_id) >= self._max_sessions_per_user:
                 logger.warning(
                     "user %s reached max agent sessions (%d)",
-                    user_id, self._max_sessions_per_user,
+                    user_id,
+                    self._max_sessions_per_user,
                 )
                 raise ValueError(
-                    f"user {user_id!r} reached max agent sessions "
-                    f"({self._max_sessions_per_user}); close one first"
+                    f"user {user_id!r} reached max agent sessions ({self._max_sessions_per_user}); close one first"
                 )
             now = time.time()
             session = AgentSession(
@@ -164,7 +170,9 @@ class AgentSessionManager:
             except Exception as exc:  # best-effort durability
                 logger.warning(
                     "failed to rehydrate session %s for user %s: %s",
-                    session_id, user_id, exc,
+                    session_id,
+                    user_id,
+                    exc,
                 )
                 stored = None
             if stored is not None:
@@ -188,9 +196,7 @@ class AgentSessionManager:
     def close(self, user_id: str, session_id: str) -> bool:
         """Close and remove the session (returns False when not found)."""
         with self._lock:
-            removed = (
-                self._sessions.pop(self._key(user_id, session_id), None) is not None
-            )
+            removed = self._sessions.pop(self._key(user_id, session_id), None) is not None
         if removed:
             self._store_delete(user_id, session_id)
         return removed
@@ -254,11 +260,7 @@ class AgentSessionManager:
         return self._ttl > 0 and time.time() - session.last_activity > self._ttl
 
     def _active_count_locked(self, user_id: str) -> int:
-        return sum(
-            1
-            for (uid, _sid), s in self._sessions.items()
-            if uid == user_id and s.status == "active"
-        )
+        return sum(1 for (uid, _sid), s in self._sessions.items() if uid == user_id and s.status == "active")
 
     def _prune_expired_locked(self, user_id: str) -> None:
         for key, session in list(self._sessions.items()):

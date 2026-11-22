@@ -106,16 +106,43 @@ __all__ = [
 ]
 
 TAGS = [
-    {"name": "Memory", "description": "CRUD for Memory objects (Phase 4.2) — truth + vectors + graph writes via the repository."},
-    {"name": "Recall", "description": "Semantic recall through the lifecycle pipeline (Phase 4.3) — one retrieval system."},
-    {"name": "Context", "description": "Bounded, provenance-carrying LLM context (Phase 4.4) — the existing MemoryContextBuilder."},
-    {"name": "Intelligence", "description": "Conversation → memory decisions and ingestion (Phase 4.5) — decision/ingestion flow, no storage bypass."},
+    {
+        "name": "Memory",
+        "description": "CRUD for Memory objects (Phase 4.2) — truth + vectors + graph writes via the repository.",
+    },
+    {
+        "name": "Recall",
+        "description": "Semantic recall through the lifecycle pipeline (Phase 4.3) — one retrieval system.",
+    },
+    {
+        "name": "Context",
+        "description": "Bounded, provenance-carrying LLM context (Phase 4.4) — the existing MemoryContextBuilder.",
+    },
+    {
+        "name": "Intelligence",
+        "description": "Conversation → memory decisions and ingestion (Phase 4.5) — decision/ingestion flow, no storage bypass.",
+    },
     {"name": "Relationships", "description": "Entity linking through the existing relate() functionality (Phase 4.6)."},
-    {"name": "Agent", "description": "Agent Runtime: stateless tool-calling chat over the memory tools (remember/recall)."},
-    {"name": "Evaluation", "description": "Agent Evaluation: benchmark the agent over a dataset (retrieval, tool selection, answer correctness, hallucination, latency, tokens)."},
-    {"name": "Monitor", "description": "nmd_monitor: own LangSmith-equivalent — persisted agent traces, stats and (P1+) feedback/datasets. See docs/MONITOR_PLAN.md."},
-    {"name": "Background", "description": "Background Agents: nightly memory consolidation (Memory Agent) and weekly work summaries (Task Agent), scheduled in-process; manual run triggers + scheduler status."},
-    {"name": "User", "description": "Explicit username registration: a username is mapped to an opaque user_id via /user/create_user; /user/setup switches to an already-registered username. Unregistered usernames are rejected everywhere."},
+    {
+        "name": "Agent",
+        "description": "Agent Runtime: stateless tool-calling chat over the memory tools (remember/recall).",
+    },
+    {
+        "name": "Evaluation",
+        "description": "Agent Evaluation: benchmark the agent over a dataset (retrieval, tool selection, answer correctness, hallucination, latency, tokens).",
+    },
+    {
+        "name": "Monitor",
+        "description": "nmd_monitor: own LangSmith-equivalent — persisted agent traces, stats and (P1+) feedback/datasets. See docs/MONITOR_PLAN.md.",
+    },
+    {
+        "name": "Background",
+        "description": "Background Agents: nightly memory consolidation (Memory Agent) and weekly work summaries (Task Agent), scheduled in-process; manual run triggers + scheduler status.",
+    },
+    {
+        "name": "User",
+        "description": "Explicit username registration: a username is mapped to an opaque user_id via /user/create_user; /user/setup switches to an already-registered username. Unregistered usernames are rejected everywhere.",
+    },
     {"name": "Service", "description": "Health checks and service metadata (Phase 4.12)."},
     {"name": "System", "description": "Privileged service operations (NebulonDB credential issuance)."},
 ]
@@ -136,16 +163,12 @@ def create_app(
     boot rather than running with a weakened posture).
     """
     config = config or ServiceConfig.from_env()
-    provider = provider or DefaultServiceProvider(
-        backend_retries=config.backend_retries
-    )
+    provider = provider or DefaultServiceProvider(backend_retries=config.backend_retries)
 
     problems = validate_production_config(config, NebulonDBConfig.from_env())
     if problems:
         details = "; ".join(problems)
-        raise RuntimeError(
-            f"invalid production configuration (NMD_ENV=production): {details}"
-        )
+        raise RuntimeError(f"invalid production configuration (NMD_ENV=production): {details}")
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -156,8 +179,7 @@ def create_app(
             logger.info("NebulonMind API started; NebulonDB backend reachable")
         else:
             logger.warning(
-                "NebulonMind API started; NebulonDB backend unreachable "
-                "(readiness reports not-ready until it returns)"
+                "NebulonMind API started; NebulonDB backend unreachable (readiness reports not-ready until it returns)"
             )
         if config.expected_backend_version:
             if provider.name != "nebulondb":
@@ -186,9 +208,10 @@ def create_app(
         except Exception:  # pragma: no cover - defensive startup
             logger.exception("background scheduler failed to start")
         # Username registry: ensure the identity corpus/segment exist and
-        # register the configured background user so scheduled jobs run. This
-        # is separate from per-request registration — any *client* username is
-        # still registered explicitly via /user/create_user (never auto-seeded).
+        # register the startup username (from `nebulonmind start`) so
+        # scheduled jobs run. Skipped when no startup user is configured —
+        # any *client* username still registers explicitly via
+        # /user/create_user (never auto-seeded).
         try:
             provider.bootstrap()
             default_user = _background_default_user()
@@ -299,16 +322,14 @@ def create_app(
         per_minute=config.rate_limit_per_minute,
         metrics=metrics,
     )
-    app.add_middleware(AuthMiddleware, token=config.auth_token)
+    app.add_middleware(AuthMiddleware)
     app.add_middleware(CorrelationIdMiddleware)
     app.add_middleware(ConsoleAssetCacheMiddleware)
     app.add_middleware(ServerTimingMiddleware)
 
     _request_id_filter = RequestIdFilter()
     nmd_logger = logging.getLogger("nmd_host")
-    if not any(
-        isinstance(f, RequestIdFilter) for f in nmd_logger.filters
-    ):
+    if not any(isinstance(f, RequestIdFilter) for f in nmd_logger.filters):
         nmd_logger.addFilter(_request_id_filter)
 
     register_exception_handlers(app)
@@ -322,10 +343,14 @@ def create_app(
         from ..agents import MemoryAgent, TaskAgent
 
         default_user = _background_default_user()
-        auto_delete_cron = (
-            os.environ.get("NMD_LIFECYCLE_AUTO_CLEANUP_CRON", "").strip()
-            or AUTO_DELETE_CRON_DEFAULT
-        )
+        if not default_user:
+            logger.warning(
+                "no startup username configured (NMD_BACKGROUND_USER empty): "
+                "automatic background jobs disabled; manual triggers per "
+                "user_id still work"
+            )
+            return
+        auto_delete_cron = os.environ.get("NMD_LIFECYCLE_AUTO_CLEANUP_CRON", "").strip() or AUTO_DELETE_CRON_DEFAULT
 
         def memory_job() -> dict:
             bundle = bundle_for(provider, default_user)
@@ -367,16 +392,12 @@ def create_app(
         scheduler.register(
             "memory",
             memory_job,
-            schedule=os.environ.get(
-                "NMD_MEMORY_CONSOLIDATION_CRON", MEMORY_CONSOLIDATION_CRON_DEFAULT
-            ),
+            schedule=os.environ.get("NMD_MEMORY_CONSOLIDATION_CRON", MEMORY_CONSOLIDATION_CRON_DEFAULT),
         )
         scheduler.register(
             "task_weekly_summary",
             task_job,
-            schedule=os.environ.get(
-                "NMD_WEEKLY_SUMMARY_CRON", WEEKLY_SUMMARY_CRON_DEFAULT
-            ),
+            schedule=os.environ.get("NMD_WEEKLY_SUMMARY_CRON", WEEKLY_SUMMARY_CRON_DEFAULT),
         )
         scheduler.register(
             "auto_delete_expired",

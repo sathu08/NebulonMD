@@ -38,18 +38,26 @@ def _config(**overrides) -> ServiceConfig:
 
 @pytest.fixture
 def client():
-    app = create_app(provider=InMemoryServiceProvider(), config=_config())
+    # No auto-created user anymore: register the fallback username directly
+    # (no API token issued -> open mode, same as the old lifespan seeding).
+    provider = InMemoryServiceProvider()
+    app = create_app(provider=provider, config=_config())
     with TestClient(app) as test_client:
+        provider.create_user("nmd_user_01")
         yield test_client
 
 
 @pytest.fixture
 def authed_client():
-    app = create_app(
-        provider=InMemoryServiceProvider(),
-        config=_config(auth_token="sekret-token"),
-    )
-    with TestClient(app) as test_client:
+    # Per-user tokens (no global secret anymore): the fixture user's entry
+    # token rides as the default Authorization header; per-request headers
+    # override it (e.g. wrong-token / empty cases below).
+    provider = InMemoryServiceProvider()
+    provider.create_user("nmd_user_01")  # no auto-created user anymore
+    token, _ = provider.registry().issue_token("nmd_user_01", name="test")
+    app = create_app(provider=provider, config=_config())
+    with TestClient(app, headers={"Authorization": f"Bearer {token}"}) as test_client:
+        test_client._test_token = token  # type: ignore[attr-defined]
         yield test_client
 
 
@@ -136,9 +144,7 @@ def test_malformed_input_422(client):
 
 
 def test_top_k_bounded_by_config(client):
-    resp = client.get(
-        SEARCH_URL, params={"query": "hi", "top_k": 500}
-    )
+    resp = client.get(SEARCH_URL, params={"query": "hi", "top_k": 500})
     assert resp.status_code == 422  # le=config.max_top_k (50)
 
 
@@ -148,8 +154,10 @@ def test_top_k_bounded_by_config(client):
 
 
 def test_rate_limit_429_after_budget_exhausted():
+    provider = InMemoryServiceProvider()
+    provider.create_user("nmd_user_01")  # no auto-created user anymore
     app = create_app(
-        provider=InMemoryServiceProvider(),
+        provider=provider,
         config=_config(rate_limit_per_minute=5),
     )
     with TestClient(app) as client:
@@ -164,14 +172,12 @@ def test_rate_limit_429_after_budget_exhausted():
 
 
 def test_rate_limiter_disabled_by_default():
-    app = create_app(provider=InMemoryServiceProvider(), config=_config())
+    provider = InMemoryServiceProvider()
+    provider.create_user("nmd_user_01")  # no auto-created user anymore
+    app = create_app(provider=provider, config=_config())
     with TestClient(app) as client:
         for _ in range(12):
-            assert (
-                client.get(SEARCH_URL, params={"query": "hi"})
-                .status_code
-                == 200
-            )
+            assert client.get(SEARCH_URL, params={"query": "hi"}).status_code == 200
 
 
 # ---------------------------------------------------------------------- #
@@ -192,12 +198,12 @@ def test_request_id_echoed_and_honoured(client):
 
 
 # ---------------------------------------------------------------------- #
-# Auth (optional shared secret, NMD_API_AUTH_TOKEN)                     #
+# Auth (per-user tokens, no shared secret)                             #
 # ---------------------------------------------------------------------- #
 
 
-def test_auth_required_when_token_configured(authed_client):
-    resp = authed_client.get(SEARCH_URL, params={"query": "hi"})
+def test_auth_required_when_no_token_presented(authed_client):
+    resp = authed_client.get(SEARCH_URL, params={"query": "hi"}, headers={"Authorization": ""})
     assert resp.status_code == 401
     body = resp.json()
     assert body["success"] is False
@@ -209,17 +215,13 @@ def test_auth_rejects_wrong_token(authed_client):
     resp = authed_client.get(
         SEARCH_URL,
         params={"query": "hi"},
-        headers={"Authorization": "Bearer wrong-token"},
+        headers={"Authorization": "Bearer nmd_wrongtoken"},
     )
     assert resp.status_code == 401
 
 
 def test_auth_accepts_bearer_token(authed_client):
-    resp = authed_client.get(
-        SEARCH_URL,
-        params={"query": "hi"},
-        headers={"Authorization": "Bearer sekret-token"},
-    )
+    resp = authed_client.get(SEARCH_URL, params={"query": "hi"})
     assert resp.status_code == 200
 
 
@@ -227,13 +229,22 @@ def test_auth_accepts_x_api_key_header(authed_client):
     resp = authed_client.get(
         SEARCH_URL,
         params={"query": "hi"},
-        headers={"X-API-Key": "sekret-token"},
+        headers={"X-API-Key": authed_client._test_token},
     )
     assert resp.status_code == 200
 
 
-def test_auth_disabled_when_no_token_configured(client):
+def test_auth_open_when_user_has_no_tokens(client):
+    # nmd_user_01 was registered directly (no tokens issued) -> open.
     assert client.get(SEARCH_URL, params={"query": "hi"}).status_code == 200
+
+
+def test_auth_cross_user_forbidden(authed_client):
+    provider_user = "alice"
+    authed_client.post("/api/NebulonMind/user/create_user", json={"username": provider_user})
+    resp = authed_client.get(SEARCH_URL, params={"query": "hi", "user_id": provider_user})
+    assert resp.status_code == 403
+    assert "does not own" in resp.json()["message"]
 
 
 def test_auth_keeps_health_and_metrics_public(authed_client):
@@ -265,15 +276,49 @@ def test_auth_keeps_console_page_public(authed_client):
 
 
 def test_auth_keeps_console_assets_public(authed_client):
+    assert authed_client.get("/api/NebulonMind/dashboard/css/main.css").status_code == 200
+    assert authed_client.get("/api/NebulonMind/dashboard/js/main.js").status_code == 200
+
+
+def test_auth_console_config_needs_admin_token(authed_client):
+    # No token at all -> 401.
+    assert authed_client.get("/api/NebulonMind/dashboard/config", headers={"Authorization": ""}).status_code == 401
+    # Full per-user token -> allowed (200 on read; 400 on empty write payload).
+    assert authed_client.get("/api/NebulonMind/dashboard/config").status_code == 200
+    assert authed_client.put("/api/NebulonMind/dashboard/config", json={}).status_code == 400
+
+
+def test_auth_scoped_token_denied_admin_route(authed_client):
+    # A scoped token without admin:tokens cannot touch service config.
+    resp = authed_client.post(
+        "/api/NebulonMind/user/tokens",
+        params={"user_id": "nmd_user_01"},
+        json={"name": "reader", "scopes": ["memory:read"]},
+    )
+    assert resp.status_code == 200
+    scoped = resp.json()["data"]["token"]
+    resp = authed_client.get(
+        "/api/NebulonMind/dashboard/config",
+        headers={"Authorization": f"Bearer {scoped}"},
+    )
+    assert resp.status_code == 403
+    assert "admin:tokens" in resp.json()["message"]
+    # ...but it can still read memories.
     assert (
-        authed_client.get("/api/NebulonMind/dashboard/css/main.css").status_code
+        authed_client.get(
+            SEARCH_URL,
+            params={"query": "hi"},
+            headers={"Authorization": f"Bearer {scoped}"},
+        ).status_code
         == 200
     )
+    # ...and it cannot write memories.
     assert (
-        authed_client.get("/api/NebulonMind/dashboard/js/main.js").status_code == 200
+        authed_client.post(
+            MEMORY_URL,
+            params={"user_id": "nmd_user_01"},
+            json={"user_id": "nmd_user_01", "content": {"text": "x"}},
+            headers={"Authorization": f"Bearer {scoped}"},
+        ).status_code
+        == 403
     )
-
-
-def test_auth_still_protects_console_config(authed_client):
-    assert authed_client.get("/api/NebulonMind/dashboard/config").status_code == 401
-    assert authed_client.put("/api/NebulonMind/dashboard/config").status_code == 401

@@ -37,22 +37,24 @@ SETTINGS_GROUPS: list = [
         "title": "Paths",
         "description": "Filesystem locations used by NebulonMind.",
         "keys": [
-            {"key": "nmd_home", "type": "str", "label": "NebulonMind home",
-             "hint": "Root directory for .env, logs and the pid file."},
+            {
+                "key": "nmd_home",
+                "type": "str",
+                "label": "NebulonMind home",
+                "hint": "Root directory for .env, logs and the pid file.",
+            },
         ],
     },
     {
         "id": "backend",
         "title": "Backend · NebulonDB",
         "description": (
-            "How NebulonMind reaches the NebulonDB service (short ndb_api_* "
-            "keys; old nebulondb_api_* still accepted)."
+            "How NebulonMind reaches the NebulonDB service (short ndb_api_* keys; old nebulondb_api_* still accepted)."
         ),
         "keys": [
             {"key": "ndb_api_host", "type": "str", "label": "Host"},
             {"key": "ndb_api_port", "type": "int", "label": "Port"},
-            {"key": "ndb_api_scheme", "type": "str", "label": "Scheme",
-             "hint": "http or https."},
+            {"key": "ndb_api_scheme", "type": "str", "label": "Scheme", "hint": "http or https."},
             {"key": "ndb_api_connect_timeout", "type": "float", "label": "Connect timeout (s)"},
             {"key": "ndb_api_read_timeout", "type": "float", "label": "Read timeout (s)"},
             {"key": "ndb_api_write_timeout", "type": "float", "label": "Write timeout (s)"},
@@ -75,8 +77,12 @@ SETTINGS_GROUPS: list = [
             {"key": "nmd_api_rate_limit_per_minute", "type": "int", "label": "Rate limit (per minute)"},
             {"key": "nmd_api_max_top_k", "type": "int", "label": "Max top-k"},
             {"key": "nmd_api_max_context_characters", "type": "int", "label": "Max context characters"},
-            {"key": "nmd_api_cors_origins", "type": "str", "label": "CORS origins",
-             "hint": "Comma-separated origins allowed from the browser."},
+            {
+                "key": "nmd_api_cors_origins",
+                "type": "str",
+                "label": "CORS origins",
+                "hint": "Comma-separated origins allowed from the browser.",
+            },
             {"key": "nmd_api_allow_plaintext_http", "type": "bool", "label": "Allow plaintext HTTP"},
             {"key": "nmd_env", "type": "str", "label": "Environment"},
             {"key": "nmd_expected_backend_version", "type": "str", "label": "Expected backend version"},

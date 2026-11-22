@@ -12,7 +12,6 @@ from nmd_host.utils.constants import (
     API_HOST_DEFAULT,
     API_PORT_DEFAULT,
     AUTO_DELETE_CRON_DEFAULT,
-    DEFAULT_USERNAME,
     GRACEFUL_SHUTDOWN_SECONDS_DEFAULT,
     NEBULONDB_API_HOST_DEFAULT,
     NEBULONDB_API_PORT_DEFAULT,
@@ -51,9 +50,7 @@ class NMDConfig:
             self._config = ConfigParser()
             self._config.read(self.config_path, encoding="utf-8")
         except Exception as e:
-            raise RuntimeError(
-                f"Failed to load config file '{self.config_path}': {e}"
-            ) from e
+            raise RuntimeError(f"Failed to load config file '{self.config_path}': {e}") from e
 
         self._validate_sections()
         self._apply_env_override()
@@ -154,19 +151,14 @@ class NMDConfig:
         required_sections = ["paths", "backend", "server"]
         for section in required_sections:
             if section not in self._config:
-                raise KeyError(
-                    f"Missing required section: '{section}' in config file."
-                )
+                raise KeyError(f"Missing required section: '{section}' in config file.")
 
         if "nmd_home" not in self._config["paths"]:
             raise KeyError("Missing 'nmd_home' in [paths] section.")
 
     def current_values(self) -> dict:
         """Return ``{section: {key: value}}`` exactly as stored in the cfg."""
-        return {
-            section: dict(self._config.items(section))
-            for section in self._config.sections()
-        }
+        return {section: dict(self._config.items(section)) for section in self._config.sections()}
 
     def settings_view(self) -> list:
         """Return the grouped, typed settings for the dashboard/TUI.
@@ -221,22 +213,16 @@ class NMDConfig:
         for section, keys in updates.items():
             if section not in self._config:
                 raise ValueError(
-                    f"unknown section '{section}' — existing sections: "
-                    f"{', '.join(self._config.sections())}"
+                    f"unknown section '{section}' — existing sections: {', '.join(self._config.sections())}"
                 )
             if not isinstance(keys, dict):
-                raise ValueError(
-                    f"value for section '{section}' must be a {{key: value}} mapping"
-                )
+                raise ValueError(f"value for section '{section}' must be a {{key: value}} mapping")
             for key, value in keys.items():
                 key = str(key).strip()
                 if not key:
                     continue
                 if key.upper() in _SECRET_KEYS:
-                    raise ValueError(
-                        f"'{section}.{key}' is a secret — keep it in .env, "
-                        "not nebulonmd.cfg"
-                    )
+                    raise ValueError(f"'{section}.{key}' is a secret — keep it in .env, not nebulonmd.cfg")
                 self._config.set(section, key, str(value).strip())
                 updated.append(f"{section}.{key}={value}")
         self._write()
@@ -279,9 +265,7 @@ class NMDConfig:
 
     def _load_paths(self):
         paths = dict(self._config["paths"])
-        self.NMD_HOME = Path(
-            self._resolve_path(paths, self._config.get("paths", "nmd_home"))
-        )
+        self.NMD_HOME = Path(self._resolve_path(paths, self._config.get("paths", "nmd_home")))
         self.ENV_FILE = self.NMD_HOME / ".env"
         self.WEB_DIR = WEB_DIR
         self.LOG_DIR = self.NMD_HOME / "logs"
@@ -290,7 +274,8 @@ class NMDConfig:
     def _load_backend(self):
         # Canonical short keys (ndb_api_*); legacy nebulondb_api_* accepted.
         self.NEBULONDB_API_HOST = self._raw_first(
-            "backend", ("NDB_API_HOST", "NEBULONDB_API_HOST"),
+            "backend",
+            ("NDB_API_HOST", "NEBULONDB_API_HOST"),
             fallback=NEBULONDB_API_HOST_DEFAULT,
         )
         self.NEBULONDB_API_PORT = self._getint_first(
@@ -312,7 +297,8 @@ class NMDConfig:
     def _load_server(self):
         # Canonical short keys (nmd_api_host/port); legacy nebulondmind_* accepted.
         self.NEBULONDMIND_API_HOST = self._raw_first(
-            "server", ("NMD_API_HOST", "NEBULONDMIND_API_HOST"),
+            "server",
+            ("NMD_API_HOST", "NEBULONDMIND_API_HOST"),
             fallback=API_HOST_DEFAULT,
         )
         self.NEBULONDMIND_API_PORT = self._getint_first(
@@ -324,37 +310,19 @@ class NMDConfig:
             "NMD_API_GRACEFUL_SHUTDOWN_SECONDS",
             GRACEFUL_SHUTDOWN_SECONDS_DEFAULT,
         )
-        self.NMD_API_MAX_BODY_BYTES = self._getint(
-            "server", "NMD_API_MAX_BODY_BYTES", 1_048_576
-        )
-        self.NMD_API_BACKEND_RETRIES = self._getint(
-            "server", "NMD_API_BACKEND_RETRIES", 2
-        )
-        self.NMD_API_RATE_LIMIT_PER_MINUTE = self._getint(
-            "server", "NMD_API_RATE_LIMIT_PER_MINUTE", 0
-        )
+        self.NMD_API_MAX_BODY_BYTES = self._getint("server", "NMD_API_MAX_BODY_BYTES", 1_048_576)
+        self.NMD_API_BACKEND_RETRIES = self._getint("server", "NMD_API_BACKEND_RETRIES", 2)
+        self.NMD_API_RATE_LIMIT_PER_MINUTE = self._getint("server", "NMD_API_RATE_LIMIT_PER_MINUTE", 0)
         self.NMD_API_MAX_TOP_K = self._getint("server", "NMD_API_MAX_TOP_K", 50)
-        self.NMD_API_MAX_CONTEXT_CHARACTERS = self._getint(
-            "server", "NMD_API_MAX_CONTEXT_CHARACTERS", 100_000
-        )
-        self.NMD_API_CORS_ORIGINS = self._config.get(
-            "server", "NMD_API_CORS_ORIGINS", fallback=""
-        )
-        self.NMD_API_ALLOW_PLAINTEXT_HTTP = self._getbool(
-            "server", "NMD_API_ALLOW_PLAINTEXT_HTTP"
-        )
+        self.NMD_API_MAX_CONTEXT_CHARACTERS = self._getint("server", "NMD_API_MAX_CONTEXT_CHARACTERS", 100_000)
+        self.NMD_API_CORS_ORIGINS = self._config.get("server", "NMD_API_CORS_ORIGINS", fallback="")
+        self.NMD_API_ALLOW_PLAINTEXT_HTTP = self._getbool("server", "NMD_API_ALLOW_PLAINTEXT_HTTP")
         self.NMD_ENV = self._config.get("server", "NMD_ENV", fallback="development")
-        self.NMD_EXPECTED_BACKEND_VERSION = self._config.get(
-            "server", "NMD_EXPECTED_BACKEND_VERSION", fallback=""
-        )
+        self.NMD_EXPECTED_BACKEND_VERSION = self._config.get("server", "NMD_EXPECTED_BACKEND_VERSION", fallback="")
 
     def _load_secrets_store(self):
-        self.NMD_SECRETS_CORPUS = self._config.get(
-            "secrets_store", "NMD_SECRETS_CORPUS", fallback="nmd_Secrets"
-        )
-        self.NMD_SECRETS_SEGMENT = self._config.get(
-            "secrets_store", "NMD_SECRETS_SEGMENT", fallback="Authentication"
-        )
+        self.NMD_SECRETS_CORPUS = self._config.get("secrets_store", "NMD_SECRETS_CORPUS", fallback="nmd_Secrets")
+        self.NMD_SECRETS_SEGMENT = self._config.get("secrets_store", "NMD_SECRETS_SEGMENT", fallback="Authentication")
 
     def _load_llm(self):
         self.NMD_LLM_PROVIDER = self._config.get("llm", "NMD_LLM_PROVIDER", fallback="")
@@ -368,45 +336,26 @@ class NMDConfig:
         self.NMD_LLM_THINKING = self._getbool("llm", "NMD_LLM_THINKING")
 
     def _load_lifecycle(self):
-        self.NMD_TEMPORARY_TTL_SECONDS = self._getint(
-            "lifecycle", "NMD_TEMPORARY_TTL_SECONDS", 2_592_000
-        )
-        self.NMD_LIFECYCLE_AUTO_CLEANUP = self._getbool(
-            "lifecycle", "NMD_LIFECYCLE_AUTO_CLEANUP"
-        )
+        self.NMD_TEMPORARY_TTL_SECONDS = self._getint("lifecycle", "NMD_TEMPORARY_TTL_SECONDS", 2_592_000)
+        self.NMD_LIFECYCLE_AUTO_CLEANUP = self._getbool("lifecycle", "NMD_LIFECYCLE_AUTO_CLEANUP")
         self.NMD_LIFECYCLE_AUTO_CLEANUP_CRON = (
-            self._raw("lifecycle", "NMD_LIFECYCLE_AUTO_CLEANUP_CRON").strip()
-            or AUTO_DELETE_CRON_DEFAULT
+            self._raw("lifecycle", "NMD_LIFECYCLE_AUTO_CLEANUP_CRON").strip() or AUTO_DELETE_CRON_DEFAULT
         )
 
     def _load_retrieval(self):
         self.NMD_RETRIEVAL_TOP_K = self._getint("retrieval", "NMD_RETRIEVAL_TOP_K", 5)
-        self.NMD_RETRIEVAL_CANDIDATES = self._getint(
-            "retrieval", "NMD_RETRIEVAL_CANDIDATES", 15
-        )
+        self.NMD_RETRIEVAL_CANDIDATES = self._getint("retrieval", "NMD_RETRIEVAL_CANDIDATES", 15)
 
     def _load_ranking(self):
-        self.NMD_RANKING_SEMANTIC_WEIGHT = self._getfloat(
-            "ranking", "NMD_RANKING_SEMANTIC_WEIGHT", 0.50
-        )
-        self.NMD_RANKING_IMPORTANCE_WEIGHT = self._getfloat(
-            "ranking", "NMD_RANKING_IMPORTANCE_WEIGHT", 0.20
-        )
-        self.NMD_RANKING_CONFIDENCE_WEIGHT = self._getfloat(
-            "ranking", "NMD_RANKING_CONFIDENCE_WEIGHT", 0.15
-        )
-        self.NMD_RANKING_RECENCY_WEIGHT = self._getfloat(
-            "ranking", "NMD_RANKING_RECENCY_WEIGHT", 0.15
-        )
-        self.NMD_RANKING_RECENCY_HALF_LIFE_DAYS = self._getint(
-            "ranking", "NMD_RANKING_RECENCY_HALF_LIFE_DAYS", 30
-        )
+        self.NMD_RANKING_SEMANTIC_WEIGHT = self._getfloat("ranking", "NMD_RANKING_SEMANTIC_WEIGHT", 0.50)
+        self.NMD_RANKING_IMPORTANCE_WEIGHT = self._getfloat("ranking", "NMD_RANKING_IMPORTANCE_WEIGHT", 0.20)
+        self.NMD_RANKING_CONFIDENCE_WEIGHT = self._getfloat("ranking", "NMD_RANKING_CONFIDENCE_WEIGHT", 0.15)
+        self.NMD_RANKING_RECENCY_WEIGHT = self._getfloat("ranking", "NMD_RANKING_RECENCY_WEIGHT", 0.15)
+        self.NMD_RANKING_RECENCY_HALF_LIFE_DAYS = self._getint("ranking", "NMD_RANKING_RECENCY_HALF_LIFE_DAYS", 30)
 
     def _load_context(self):
         self.NMD_CONTEXT_MAX_ITEMS = self._getint("context", "NMD_CONTEXT_MAX_ITEMS", 10)
-        self.NMD_CONTEXT_MAX_CHARACTERS = self._getint(
-            "context", "NMD_CONTEXT_MAX_CHARACTERS", 6000
-        )
+        self.NMD_CONTEXT_MAX_CHARACTERS = self._getint("context", "NMD_CONTEXT_MAX_CHARACTERS", 6000)
 
     def _load_agent(self):
         self.NMD_AGENT_MODEL = self._config.get("agent", "NMD_AGENT_MODEL", fallback="")
@@ -414,35 +363,19 @@ class NMDConfig:
         self.NMD_AGENT_MAX_TURNS = self._getint("agent", "NMD_AGENT_MAX_TURNS", 4)
         self.NMD_AGENT_MAX_RECALL = self._getint("agent", "NMD_AGENT_MAX_RECALL", 0)
         self.NMD_AGENT_MAX_SESSIONS = self._getint("agent", "NMD_AGENT_MAX_SESSIONS", 100)
-        self.NMD_AGENT_SESSION_TTL_SECONDS = self._getint(
-            "agent", "NMD_AGENT_SESSION_TTL_SECONDS", 3600
-        )
-        self.NMD_AGENT_DURABLE_SESSIONS = self._getbool(
-            "agent", "NMD_AGENT_DURABLE_SESSIONS"
-        )
-        self.NMD_AGENT_SYSTEM_PROMPT = self._config.get(
-            "agent", "NMD_AGENT_SYSTEM_PROMPT", fallback=""
-        )
-        self.NMD_AGENT_ROUTER = self._getbool(
-            "agent", "NMD_AGENT_ROUTER", True
-        )
-        self.NMD_AGENT_CONCISE_ANSWERS = self._getbool(
-            "agent", "NMD_AGENT_CONCISE_ANSWERS", True
-        )
+        self.NMD_AGENT_SESSION_TTL_SECONDS = self._getint("agent", "NMD_AGENT_SESSION_TTL_SECONDS", 3600)
+        self.NMD_AGENT_DURABLE_SESSIONS = self._getbool("agent", "NMD_AGENT_DURABLE_SESSIONS")
+        self.NMD_AGENT_SYSTEM_PROMPT = self._config.get("agent", "NMD_AGENT_SYSTEM_PROMPT", fallback="")
+        self.NMD_AGENT_ROUTER = self._getbool("agent", "NMD_AGENT_ROUTER", True)
+        self.NMD_AGENT_CONCISE_ANSWERS = self._getbool("agent", "NMD_AGENT_CONCISE_ANSWERS", True)
 
     def _load_background(self):
-        self.NMD_BACKGROUND_USER = self._config.get(
-            "background", "NMD_BACKGROUND_USER", fallback=DEFAULT_USERNAME
-        )
-        self.NMD_BACKGROUND_PERSIST_STATE = self._getbool(
-            "background", "NMD_BACKGROUND_PERSIST_STATE"
-        )
+        self.NMD_BACKGROUND_USER = self._config.get("background", "NMD_BACKGROUND_USER", fallback="")
+        self.NMD_BACKGROUND_PERSIST_STATE = self._getbool("background", "NMD_BACKGROUND_PERSIST_STATE")
 
     def _load_monitor(self):
         self.NMD_MONITOR_ENABLED = self._getbool("monitor", "NMD_MONITOR_ENABLED", True)
-        self.NMD_MONITOR_PROJECT = self._config.get(
-            "monitor", "NMD_MONITOR_PROJECT", fallback="default"
-        )
+        self.NMD_MONITOR_PROJECT = self._config.get("monitor", "NMD_MONITOR_PROJECT", fallback="default")
         self.NMD_MONITOR_SAMPLE_RATE = self._getfloat("monitor", "NMD_MONITOR_SAMPLE_RATE", 1.0)
         self.NMD_MONITOR_REDACT = self._getbool("monitor", "NMD_MONITOR_REDACT", True)
         self.NMD_MONITOR_MAX_BODY_CHARS = self._getint("monitor", "NMD_MONITOR_MAX_BODY_CHARS", 2000)

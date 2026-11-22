@@ -45,9 +45,7 @@ class ContextConfig:
     def from_env(cls) -> "ContextConfig":
         return cls(
             max_items=_env_int("NMD_CONTEXT_MAX_ITEMS", CONTEXT_MAX_ITEMS_DEFAULT),
-            max_characters=_env_int(
-                "NMD_CONTEXT_MAX_CHARACTERS", CONTEXT_MAX_CHARACTERS_DEFAULT
-            ),
+            max_characters=_env_int("NMD_CONTEXT_MAX_CHARACTERS", CONTEXT_MAX_CHARACTERS_DEFAULT),
         )
 
 

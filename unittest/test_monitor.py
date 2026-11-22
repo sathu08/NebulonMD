@@ -3,7 +3,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from nmd_host.agent import AgentConfig, AgentRuntime, ExecutionTrace
+from nmd_host.agent import ExecutionTrace
 from nmd_host.api.server import create_app
 from nmd_host.api.service import InMemoryServiceProvider
 from nmd_host.core.config import ServiceConfig
@@ -46,7 +46,11 @@ def _trace_with_tools() -> ExecutionTrace:
 
 def test_from_execution_trace_maps_spans_and_tools():
     trace = MonitorTrace.from_execution_trace(
-        _trace_with_tools(), user_id="u1", thread_id="s1", input_text="hi", answer="hello",
+        _trace_with_tools(),
+        user_id="u1",
+        thread_id="s1",
+        input_text="hi",
+        answer="hello",
     )
     assert trace.user_id == "u1"
     assert trace.thread_id == "s1"
@@ -60,7 +64,11 @@ def test_from_execution_trace_maps_spans_and_tools():
 def test_recorder_redacts_long_bodies():
     recorder = MonitorRecorder(MonitorConfig(enabled=True, redact=True, max_body_chars=10))
     out = recorder.from_chat(
-        _trace_with_tools(), user_id="u1", thread_id="t", input_text="x" * 50, answer="y" * 50,
+        _trace_with_tools(),
+        user_id="u1",
+        thread_id="t",
+        input_text="x" * 50,
+        answer="y" * 50,
     )
     assert out is not None
     assert len(out.input_text) <= 30
@@ -114,9 +122,7 @@ def test_summarize_online_counts_gaps():
 @pytest.fixture
 def monitor_app(monkeypatch):
     fake = FakeLLM(['{"tool": "recall", "arguments": {"query": "name"}}', "Your name is Sathya."])
-    monkeypatch.setattr(
-        "nmd_host.intelligence.providers.provider_from_env_with_model", lambda model=None: fake
-    )
+    monkeypatch.setattr("nmd_host.intelligence.providers.provider_from_env_with_model", lambda model=None: fake)
     provider = InMemoryServiceProvider()
     provider.create_user("user_001")
     return create_app(provider=provider, config=ServiceConfig())
@@ -124,9 +130,7 @@ def monitor_app(monkeypatch):
 
 def test_monitor_routes_capture_chat_and_list(monitor_app):
     with TestClient(monitor_app) as client:
-        chat = client.post(
-            "/api/NebulonMind/agent/chat", json={"text": "my name?"}, params={"user_id": "user_001"}
-        )
+        chat = client.post("/api/NebulonMind/agent/chat", json={"text": "my name?"}, params={"user_id": "user_001"})
         assert chat.status_code == 200
         traces = client.get("/api/NebulonMind/monitor/traces", params={"user_id": "user_001"})
         assert traces.status_code == 200
@@ -134,9 +138,7 @@ def test_monitor_routes_capture_chat_and_list(monitor_app):
         assert body["success"] is True
         assert len(body["data"]["traces"]) == 1
         trace_id = body["data"]["traces"][0]["trace_id"]
-        detail = client.get(
-            f"/api/NebulonMind/monitor/trace/{trace_id}", params={"user_id": "user_001"}
-        )
+        detail = client.get(f"/api/NebulonMind/monitor/trace/{trace_id}", params={"user_id": "user_001"})
         assert detail.status_code == 200
         stats = client.get("/api/NebulonMind/monitor/stats", params={"user_id": "user_001"})
         assert stats.status_code == 200
@@ -159,15 +161,11 @@ def test_monitor_store_for_caches_per_user():
 
 def test_agent_chat_without_monitor_config_still_works(monkeypatch):
     fake = FakeLLM(["hi"])
-    monkeypatch.setattr(
-        "nmd_host.intelligence.providers.provider_from_env_with_model", lambda model=None: fake
-    )
+    monkeypatch.setattr("nmd_host.intelligence.providers.provider_from_env_with_model", lambda model=None: fake)
     monkeypatch.setenv("NMD_MONITOR_ENABLED", "false")
     provider = InMemoryServiceProvider()
     provider.create_user("user_001")
     app = create_app(provider=provider, config=ServiceConfig())
     with TestClient(app) as client:
-        resp = client.post(
-            "/api/NebulonMind/agent/chat", json={"text": "hi"}, params={"user_id": "user_001"}
-        )
+        resp = client.post("/api/NebulonMind/agent/chat", json={"text": "hi"}, params={"user_id": "user_001"})
         assert resp.status_code == 200

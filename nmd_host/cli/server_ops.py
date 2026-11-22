@@ -21,7 +21,9 @@ from .helpers import is_port_open
 
 def _probe(host: str) -> str:
     from .context import _probe_host
+
     return _probe_host(host)
+
 
 def server_status() -> Tuple[bool, bool, str]:
     """Return ``(running, starting, pid_label)`` for the NebulonMind API.
@@ -44,6 +46,7 @@ def server_status() -> Tuple[bool, bool, str]:
                 starting = False
     return running, starting, pid_label
 
+
 def backend_status() -> Tuple[bool, str]:
     """Return ``(reachable, host:port)`` for the NebulonDB backend."""
     host = commands.NEBULONDB_API_HOST
@@ -51,8 +54,10 @@ def backend_status() -> Tuple[bool, str]:
     reachable = is_port_open(_probe(host), port)
     return reachable, f"{host}:{port}"
 
+
 def credentials_ready() -> bool:
     return commands.backend_credentials_present()
+
 
 def is_startable() -> Tuple[bool, str]:
     """Whether the API can be started, with the reason when it cannot."""
@@ -66,6 +71,7 @@ def is_startable() -> Tuple[bool, str]:
         return False, "Backend credentials missing from .env."
     return True, ""
 
+
 def start_server() -> Tuple[bool, str]:
     running = is_port_open(_probe(commands.HOST), commands.PORT)
     if running:
@@ -73,19 +79,23 @@ def start_server() -> Tuple[bool, str]:
     ok = commands.start_server()
     return (True, "Server started.") if ok else (False, "Server was not started.")
 
+
 def stop_server(force: bool = False) -> Tuple[bool, str]:
     ok = commands.stop_server(force=force)
     return (True, "Server stopped.") if ok else (False, "Server could not be stopped.")
 
+
 def restart_server(force: bool = False) -> Tuple[bool, str]:
     ok = commands.restart_server(force=force)
     return (True, "Server restarted.") if ok else (False, "Server was not restarted.")
+
 
 def save_credentials(username: str, password: str) -> Tuple[bool, str]:
     if not username or not password:
         return False, "Username and password cannot be empty."
     ok = commands.save_backend_credentials(username, password)
     return (True, "Credentials saved to .env.") if ok else (False, "Failed to save credentials.")
+
 
 def wait_until(predicate, attempts: int = 12, interval: float = 1.0) -> bool:
     """Poll ``predicate()`` every ``interval`` up to ``attempts`` times."""
@@ -99,6 +109,7 @@ def wait_until(predicate, attempts: int = 12, interval: float = 1.0) -> bool:
 # ==========================================================
 #  nebulonmd.cfg (via the API — same source the website uses)
 # ==========================================================
+
 
 def config_url(path: str = "cfg") -> str:
     """HTTP URL of the config management endpoint."""
@@ -139,6 +150,7 @@ def save_config(updates: dict) -> Tuple[bool, str]:
         return True, body.get("message", "Configuration saved.")
     detail = body.get("detail") or body.get("message") or f"HTTP {resp.status_code}"
     return False, str(detail)
+
 
 __all__ = [
     "server_status",

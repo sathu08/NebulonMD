@@ -26,6 +26,7 @@ def is_pid_alive(pid: int) -> bool:
     """Return True if the process with ``pid`` is still alive."""
     try:
         import psutil
+
         return psutil.pid_exists(pid)
     except ImportError:
         if platform.system() != "Windows":
@@ -79,6 +80,7 @@ def kill_process_tree(pid: int) -> None:
     root_pid = find_process_tree_root(pid)
     try:
         import psutil
+
         root = psutil.Process(root_pid)
         for child in reversed(root.children(recursive=True)):
             try:
@@ -94,6 +96,7 @@ def kill_process_tree(pid: int) -> None:
 def kill_process(pid: int, force: bool = False) -> None:
     try:
         import psutil
+
         proc = psutil.Process(pid)
         if force:
             proc.kill()
@@ -131,6 +134,7 @@ def find_pid_on_port(port: int) -> int | None:
     """Return the PID of the process listening on the given port (or None)."""
     try:
         import psutil
+
         for conn in psutil.net_connections(kind="inet"):
             laddr = conn.laddr
             if laddr and laddr.port == port and conn.pid:
@@ -151,10 +155,15 @@ def find_pid_on_port(port: int) -> int | None:
                     if pid.isdigit():
                         return int(pid)
         else:
-            output = subprocess.check_output(
-                ["lsof", "-ti", f"tcp:{port}"],
-                stderr=subprocess.DEVNULL,
-            ).decode(errors="ignore").strip().splitlines()
+            output = (
+                subprocess.check_output(
+                    ["lsof", "-ti", f"tcp:{port}"],
+                    stderr=subprocess.DEVNULL,
+                )
+                .decode(errors="ignore")
+                .strip()
+                .splitlines()
+            )
             if output:
                 pid = output[0].strip()
                 if pid.isdigit():

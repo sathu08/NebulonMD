@@ -50,7 +50,7 @@ The project is organized into several logical layers:
 | `test_agent_session.py` | `AgentSessionManager` – session creation, TTL expiry, capacity bounds, duplicate handling, append‑messages, listing active sessions. |
 | `test_background_agents.py` | `BackgroundScheduler` – job registration, scheduling, state persistence (`NMD_BACKGROUND_PERSIST_STATE`), duplicate‑registration guard (step 1 change). |
 | `test_llm_extractor_toggle.py` | LLM extractor fallback – rules‑engine fallback when the LLM fails or returns an empty payload (step 1 change). |
-| `test_security.py` | Auth middleware tests – optional `NMD_API_AUTH_TOKEN`, Bearer/X‑API‑Key, public‑console exemption, CORS, rate‑limiting. Includes three new console‑access tests. |
+| `test_security.py` | Per-user token auth tests – Bearer/X‑API‑Key, public‑console exemption, CORS, rate‑limiting, cross-user 403, scope enforcement. |
 | `test_api_schemas.py` | Pydantic model validation for memory, user, search, and health schemas. |
 | `test_intelligence_engine.py` | `MemoryDecisionEngine` – conversation → decisions, category/retention assignment. |
 | `test_reliability.py` | Stress / retry tests for the NebulonDB client (verify resilience). |
@@ -71,7 +71,7 @@ The project is organized into several logical layers:
 
 | File | Purpose |
 |---|---|
-| `AGENT_INTEGRATION.md` | Full guide for plugging NebulonMind into agents: three chat patterns (delegate, memory‑backend, hybrid), optional hardening knobs (`NMD_API_AUTH_TOKEN`, `NMD_AGENT_DURABLE_SESSIONS`, `NMD_BACKGROUND_PERSIST_STATE`, `NMD_LLM_EXTRACTOR`), and console asset exemption details. |
+| `AGENT_INTEGRATION.md` | Full guide for plugging NebulonMind into agents: three chat patterns (delegate, memory‑backend, hybrid), per-user token auth, optional hardening knobs (`NMD_AGENT_DURABLE_SESSIONS`, `NMD_BACKGROUND_PERSIST_STATE`, `NMD_LLM_EXTRACTOR`), and console asset exemption details. |
 | `ARCHITECTURE.md` | High‑level architecture diagram and narrative (memory object, storage mapping, phase overview, open design decisions). |
 | `MONITOR_PLAN.md` | nmd_monitor (own LangSmith-equivalent): trace/span model, NebulonDB `mind_traces` storage, API, config, P0 build log + P1-P3 roadmap. |
 | `FILE_STRUCTURE.md` *(this file)* | Detailed per‑file descriptions – the table you are reading now. |
@@ -90,7 +90,7 @@ The project is organized into several logical layers:
 | `nmd_host/api/server.py` | `create_app()` – FastAPI application builder; mounts routers, static console files, `AuthMiddleware`, lifecycle startup/shutdown. |
 | `nmd_host/api/routes/` | Individual route modules: `dashboard.py`, `memory.py`, `search.py`, `agent/`, `background/`, `config.py`, `evaluation/`, `monitor.py` (nmd_monitor traces/stats). |
 | `nmd_host/monitor/` | nmd_monitor (own LangSmith-equivalent): `models.py` (Trace/Span/Stats), `recorder.py` (sampling+redaction), `store.py` (`mind_traces` NebulonDB/in-memory), `decorators.py` (`@monitored`), `evaluators.py` (online heuristics), `config.py` (`NMD_MONITOR_*`). |
-| `nmd_host/core/config.py` | `NebulonDBConfig` (`.env` + defaults) and `ServiceConfig` (CORS, rate‑limits, body limits, retries). Docstring now mentions optional `NMD_API_AUTH_TOKEN`. |
+| `nmd_host/core/config/` | `NebulonDBConfig` (`.env` + defaults) and `ServiceConfig` (CORS, rate‑limits, body limits, retries). API auth is per-user tokens (no shared secret). |
 | `nmd_host/core/models.py` | Pydantic models: `Memory`, `MemoryContent`, `Classification`, `Importance`, `RetentionPolicy`, `MemoryStatus`, `Lifecycle`, `Relationship`, `Provenance`. |
 | `nmd_host/core/repository.py` | `MemoryRepository` protocol + `InMemoryRepository` (fake for tests) + `NebulonMindRepository` (wraps the API). |
 | `nmd_host/core/mind.py` | `NebulonMind` facade – `store(memory)`, `recall(query, top_k)`, `relate(memory_id, entity)`, `delete(memory_id)`, `user/create_user`. |
@@ -171,7 +171,7 @@ The project is organized into several logical layers:
 | `NMD_API_PORT` | `9696` — Mind bind port (legacy `NEBULONDMIND_API_PORT` still accepted) |
 | `NEBULONDB_USERNAME` | `<set in .env>` |
 | `NEBULONDB_PASSWORD` | `<set in .env>` |
-| `NMD_API_AUTH_TOKEN` | *empty* – set to a shared secret to require `Authorization: Bearer <token>` on API calls (health/metrics/OpenAPI stay public). |
+| Per-user tokens | No shared secret. `POST /user/create_user` issues an entry token (shown once); `POST /user/tokens` mints more (revocable, scoped); `nebulonmind token <username>` rescues lost tokens server-side. |
 | `NMD_AGENT_DURABLE_SESSIONS` | `false` – when `true`, sessions are persisted in NebulonDB (`mind_sessions`). |
 | `NMD_BACKGROUND_PERSIST_STATE` | `false` – when `true`, background‑job run history is persisted to `mind_background`. |
 | `NMD_LLM_EXTRACTOR` | `false` – when `true`, the LLM extractor is used; extractions falling back to the rules engine on failure or empty payload. |

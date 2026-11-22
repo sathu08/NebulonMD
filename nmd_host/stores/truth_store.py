@@ -43,7 +43,7 @@ class TruthStore:
         if not memory_id:
             raise ValueError("Truth doc must contain 'memory_id'")
         self.delete(memory_id)
-        
+
         # Extract lang and type from the document.
         # doc_type must be a NebulonDB DocumentType enum value (Nova
         # validates strictly): "chat" for memories, "other" for documents.
@@ -51,7 +51,7 @@ class TruthStore:
         lang = classification.get("lang", "en")
         memory_type = classification.get("memory_type", "semantic")
         type_ = "other" if memory_type == "doc" else "chat"
-        
+
         self._api.load_segment(
             self.CORPUS,
             self._segment,
@@ -77,9 +77,7 @@ class TruthStore:
         for record in self._api.get_data(self.CORPUS, self._segment, "cosmos"):
             doc = _parse_doc(record)
             if doc and doc.get("memory_id") == memory_id:
-                return self._api.delete_record(
-                    self.CORPUS, self._segment, "cosmos", record["_id"]
-                )
+                return self._api.delete_record(self.CORPUS, self._segment, "cosmos", record["_id"])
         return False
 
     def read_all(self) -> List[Dict[str, Any]]:

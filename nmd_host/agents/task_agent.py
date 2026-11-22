@@ -107,8 +107,7 @@ class TaskAgent:
         if not recent:
             return "No new memories in the last window."
         lines = [
-            f"Weekly summary — {len(recent)} memory(ies) over the last "
-            f"{self._days} day(s).",
+            f"Weekly summary — {len(recent)} memory(ies) over the last {self._days} day(s).",
         ]
         for category in sorted(groups):
             members = sorted(groups[category], key=_memory_timestamp, reverse=True)

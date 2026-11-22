@@ -16,6 +16,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 
 from ...core.models import FeedbackRequest
 from ...monitor.store import monitor_store_for, MonitorFeedback
+from ..helpers import SCOPE_READ, SCOPE_WRITE, bundle_for
 
 logger = logging.getLogger("nmd_host.api.routes.monitor")
 
@@ -59,10 +60,9 @@ async def list_traces(
     offset: int = Query(0, ge=0),
 ) -> dict:
     user = _user_id(user_id)
+    bundle_for(request.app.state.provider, user, request, require=SCOPE_READ)
     try:
-        traces = _store(request, user).list(
-            q=q, tool=tool.strip(), ok=_parse_ok(ok), limit=limit, offset=offset
-        )
+        traces = _store(request, user).list(q=q, tool=tool.strip(), ok=_parse_ok(ok), limit=limit, offset=offset)
     except HTTPException:
         raise
     except Exception as exc:
@@ -86,6 +86,7 @@ async def get_trace(
     user_id: str = Query(..., description="Registered NebulonMind username"),
 ) -> dict:
     user = _user_id(user_id)
+    bundle_for(request.app.state.provider, user, request, require=SCOPE_READ)
     trace = _store(request, user).get(trace_id)
     if trace is None:
         raise HTTPException(status_code=404, detail=f"trace {trace_id!r} not found")
@@ -107,6 +108,7 @@ async def get_stats(
     days: int = Query(7, ge=1, le=365),
 ) -> dict:
     user = _user_id(user_id)
+    bundle_for(request.app.state.provider, user, request, require=SCOPE_READ)
     since_ms = int((time.time() - days * 86400) * 1000)
     stats = _store(request, user).stats(since_ms=since_ms)
     return {
@@ -127,6 +129,7 @@ async def post_feedback(
     user_id: str = Query(..., description="Registered NebulonMind username"),
 ) -> dict:
     user = _user_id(user_id)
+    bundle_for(request.app.state.provider, user, request, require=SCOPE_WRITE)
     feedback = MonitorFeedback(
         user_id=user,
         trace_id=feedback_data.trace_id,
@@ -164,10 +167,9 @@ async def get_feedback(
     offset: int = Query(0, ge=0),
 ) -> dict:
     user = _user_id(user_id)
+    bundle_for(request.app.state.provider, user, request, require=SCOPE_READ)
     try:
-        feedback = _store(request, user).get_feedback(
-            trace_id=trace_id, limit=limit, offset=offset
-        )
+        feedback = _store(request, user).get_feedback(trace_id=trace_id, limit=limit, offset=offset)
     except HTTPException:
         raise
     except Exception as exc:

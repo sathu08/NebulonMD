@@ -73,9 +73,7 @@ class MemoryAgent:
 
         created: List[str] = []
         if active_mode == "consolidate":
-            created = [
-                mid for mid in (self._consolidate(d) for d in by_action["MERGE"]) if mid
-            ]
+            created = [mid for mid in (self._consolidate(d) for d in by_action["MERGE"]) if mid]
 
         return {
             "agent": "memory",
@@ -95,11 +93,7 @@ class MemoryAgent:
 
     def _consolidate(self, decision: Any) -> Optional[str]:
         """Create one merged memory for a MERGE decision (never deletes)."""
-        sources = [
-            self._repository.get(mid)
-            for mid in decision.source_memory_ids
-            if mid
-        ]
+        sources = [self._repository.get(mid) for mid in decision.source_memory_ids if mid]
         sources = [s for s in sources if s is not None]
         if not sources:
             logger.warning(
@@ -113,10 +107,7 @@ class MemoryAgent:
             user_id=self._user_id,
             content=MemoryContent(
                 text=newest.content.text,
-                summary=(
-                    f"Consolidated by Memory Agent from {len(sources)} source "
-                    f"memories ({source_ids})."
-                ),
+                summary=(f"Consolidated by Memory Agent from {len(sources)} source memories ({source_ids})."),
             ),
             classification=Classification(
                 memory_type=newest.classification.memory_type,
@@ -129,9 +120,7 @@ class MemoryAgent:
             ),
             importance=Importance(
                 score=max((s.importance.score for s in sources), default=0.5),
-                confidence=max(
-                    (s.importance.confidence for s in sources), default=0.5
-                ),
+                confidence=max((s.importance.confidence for s in sources), default=0.5),
                 priority=newest.importance.priority,
             ),
             lifecycle=Lifecycle(

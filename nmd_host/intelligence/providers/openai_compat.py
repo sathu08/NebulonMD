@@ -68,12 +68,10 @@ class RetryingLLMProvider:
         attempts = self._max_retries + 1
         for attempt in range(attempts):
             try:
-                return self._provider.complete(
-                    prompt, system=system, temperature=temperature
-                )
+                return self._provider.complete(prompt, system=system, temperature=temperature)
             except LLMRateLimitError as exc:
                 if attempt + 1 < attempts:
-                    delay = self._base_delay * (2 ** attempt)
+                    delay = self._base_delay * (2**attempt)
                     time.sleep(delay)
                 else:
                     raise exc

@@ -9,9 +9,7 @@ from nmd_host.intelligence.schemas import Conversation, MemoryCategory
 def test_process_stores_only_remembered():
     repo = InMemoryRepository()
     intelligence = MemoryIntelligence(repo, user_id="user_007")
-    conversation = Conversation.from_user_message(
-        "My name is nmd_user_01. I think the weather is fine today."
-    )
+    conversation = Conversation.from_user_message("My name is nmd_user_01. I think the weather is fine today.")
     memories = intelligence.process(conversation)
 
     assert len(memories) == 1
@@ -23,9 +21,7 @@ def test_process_stores_only_remembered():
 def test_process_persists_all_categories():
     repo = InMemoryRepository()
     intelligence = MemoryIntelligence(repo, user_id="user_007")
-    conversation = Conversation.from_user_message(
-        "My name is Sathya. I work with Python. I like hiking."
-    )
+    conversation = Conversation.from_user_message("My name is Sathya. I work with Python. I like hiking.")
     memories = intelligence.process(conversation)
 
     assert len(memories) == 3

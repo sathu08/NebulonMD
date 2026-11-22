@@ -60,9 +60,7 @@ def _normalize_chat(username: str, chat: Dict[str, Any], existing: Optional[Dict
 
 def _message_key(chat_id: str, role: str, content: str) -> str:
     """Stable id for one message: identical texts share one record."""
-    return hashlib.sha256(
-        f"{chat_id}\x00{role}\x00{content}".encode("utf-8")
-    ).hexdigest()
+    return hashlib.sha256(f"{chat_id}\x00{role}\x00{content}".encode("utf-8")).hexdigest()
 
 
 def _dedupe_messages(messages: List[Dict[str, str]]) -> List[Dict[str, str]]:
@@ -107,7 +105,8 @@ def _split_records(
         kind = doc.get("kind")
         if kind == "message" and doc.get("chat_id") and doc.get("mid"):
             messages.setdefault(str(doc["chat_id"]), {})[str(doc["mid"])] = {
-                **doc, "_rid": record.get("_id", record.get("id")),
+                **doc,
+                "_rid": record.get("_id", record.get("id")),
             }
         elif kind == "chat" and doc.get("id"):
             # Append-only history can hold several headers per chat id (one
@@ -117,6 +116,7 @@ def _split_records(
             if prev is None:
                 headers[str(doc["id"])] = cand
             else:
+
                 def _ts(d: Dict[str, Any]) -> tuple:
                     try:
                         u = int(d.get("updatedAt") or 0)
@@ -127,6 +127,7 @@ def _split_records(
                     except Exception:
                         s = 0
                     return (u, s)
+
                 if _ts(cand) >= _ts(prev):
                     headers[str(doc["id"])] = cand
         elif isinstance(doc.get("messages"), list) and doc.get("id"):
@@ -171,17 +172,13 @@ class ChatHistoryStore:
         chat_id: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         """Rebuild chat dicts (header + ordered messages) from stored parts."""
-        ids = [chat_id] if chat_id else list(
-            set(headers) | set(messages) | set(legacy)
-        )
+        ids = [chat_id] if chat_id else list(set(headers) | set(messages) | set(legacy))
         chats: List[Dict[str, Any]] = []
         for cid in ids:
             header = headers.get(cid)
             if header is None:
                 # Legacy full-transcript doc stands in as the header.
-                legacy_docs = [
-                    _parse_record(r) for r in legacy.get(cid, [])
-                ]
+                legacy_docs = [_parse_record(r) for r in legacy.get(cid, [])]
                 legacy_docs = [d for d in legacy_docs if d]
                 if not legacy_docs:
                     continue
@@ -191,13 +188,8 @@ class ChatHistoryStore:
                 )
             stored = messages.get(cid, {})
             if stored:
-                ordered = sorted(
-                    stored.values(), key=lambda m: int(m.get("idx", 0))
-                )
-                msgs = [
-                    {"role": m.get("role", "user"), "content": m.get("content", "")}
-                    for m in ordered
-                ]
+                ordered = sorted(stored.values(), key=lambda m: int(m.get("idx", 0)))
+                msgs = [{"role": m.get("role", "user"), "content": m.get("content", "")} for m in ordered]
             else:
                 msgs = [
                     {"role": m.get("role", "user"), "content": m.get("content", "")}
@@ -254,11 +246,9 @@ class ChatHistoryStore:
         # zero writes. History is append-only — every real save adds one
         # self-contained document, nothing is ever deleted here.
         if current is not None:
-            cur_turns = [(m.get("role"), m.get("content"))
-                         for m in (current.get("messages") or [])]
+            cur_turns = [(m.get("role"), m.get("content")) for m in (current.get("messages") or [])]
             new_turns = [(m.get("role"), m.get("content")) for m in deduped]
-            if (str(current.get("title") or "") == incoming["title"]
-                    and cur_turns == new_turns):
+            if str(current.get("title") or "") == incoming["title"] and cur_turns == new_turns:
                 return current
 
         # Single-sample write: one document carrying the cover fields plus
@@ -299,9 +289,7 @@ class ChatHistoryStore:
             doc_type=self.DOC_TYPE,
             metadata={"app": "nebulonmind", "message_count": len(entries)},
         )
-        return {**single_doc,
-                "messages": [{"role": m["role"], "content": m["content"]}
-                             for m in entries]}
+        return {**single_doc, "messages": [{"role": m["role"], "content": m["content"]} for m in entries]}
 
     def delete(self, chat_id: str) -> bool:
         cid = str(chat_id)
@@ -384,11 +372,9 @@ def transcript_to_chat(
     runtime detail); the title comes from the first user turn.
     """
     kept = [
-        {"role": m.role, "content": m.content}
-        for m in messages
-        if getattr(m, "role", None) in ("user", "assistant")
+        {"role": m.role, "content": m.content} for m in messages if getattr(m, "role", None) in ("user", "assistant")
     ]
     if not title:
         first_user = next((m["content"] for m in kept if m["role"] == "user"), "")
-        title = (first_user[:40] or "Untitled chat")
+        title = first_user[:40] or "Untitled chat"
     return {"id": chat_id, "user": username, "title": title, "messages": kept}

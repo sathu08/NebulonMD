@@ -34,10 +34,9 @@ def remembered(text, extractor):
 # 2.3 rules                                                             #
 # --------------------------------------------------------------------- #
 
+
 def test_split_sentences():
-    assert split_sentences("Hi! How are you? I am fine.") == [
-        "Hi!", "How are you?", "I am fine."
-    ]
+    assert split_sentences("Hi! How are you? I am fine.") == ["Hi!", "How are you?", "I am fine."]
 
 
 def test_identity_name(extractor):
@@ -75,9 +74,7 @@ def test_non_identity_rules_have_no_slots(extractor):
 
 
 def test_skill_and_subject_resolution(extractor):
-    conversation = Conversation.from_user_message(
-        "My name is Sathya. I work with Python for backend services."
-    )
+    conversation = Conversation.from_user_message("My name is Sathya. I work with Python for backend services.")
     decisions = extractor.extract(conversation)
     assert len(decisions) == 2
     skill = next(d for d in decisions if d.candidate.category is MemoryCategory.SKILL)
@@ -151,10 +148,9 @@ def test_dedupe_repeated_sentence(extractor):
 # 2.7 entities                                                          #
 # --------------------------------------------------------------------- #
 
+
 def test_extract_entities_capitalized():
-    assert extract_entities("I work with Python and PostgreSQL") == [
-        "Python", "PostgreSQL"
-    ]
+    assert extract_entities("I work with Python and PostgreSQL") == ["Python", "PostgreSQL"]
 
 
 def test_extract_entities_skips_sentence_start_words():
@@ -170,6 +166,7 @@ def test_extract_entities_whitelist_case_insensitive():
 # --------------------------------------------------------------------- #
 # 2.8 relationships                                                     #
 # --------------------------------------------------------------------- #
+
 
 def test_relation_for_categories():
     assert relation_for(MemoryCategory.SKILL) == "HAS_SKILL"
@@ -198,6 +195,7 @@ def test_build_relationships_default_subject():
 # 2.5 classification                                                    #
 # --------------------------------------------------------------------- #
 
+
 def test_memory_type_mapping():
     assert memory_type_for(MemoryCategory.IDENTITY) is MemoryType.LONG_TERM
     assert memory_type_for(MemoryCategory.PREFERENCE) is MemoryType.LONG_TERM
@@ -224,9 +222,7 @@ def test_every_memory_type_is_reachable_through_a_category():
 
 
 def test_knowledge_rule_extracts_knowledge_memory(extractor):
-    candidate = remembered(
-        "According to the docs, NebulonDB embeds vectors server-side.", extractor
-    )[0].candidate
+    candidate = remembered("According to the docs, NebulonDB embeds vectors server-side.", extractor)[0].candidate
     assert candidate.category is MemoryCategory.KNOWLEDGE
     assert candidate.relationships[0].relation == "REFERENCES"
     assert memory_type_for(MemoryCategory.KNOWLEDGE) is MemoryType.KNOWLEDGE
@@ -247,6 +243,7 @@ def test_classify_sentence_signals():
 # --------------------------------------------------------------------- #
 # 2.6 scoring                                                           #
 # --------------------------------------------------------------------- #
+
 
 def test_scoring_bounds():
     for strength in (0.0, 0.4, 0.8, 1.0):

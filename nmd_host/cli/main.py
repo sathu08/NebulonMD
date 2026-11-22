@@ -28,7 +28,7 @@ def main() -> None:
         print(TUI_USAGE)
         sys.exit(0)
 
-    from .commands import restart_server, start_server, stop_server
+    from .commands import issue_cli_token, restart_server, start_server, stop_server
 
     foreground = "--foreground" in sys.argv or "-f" in sys.argv
     force = "--force" in sys.argv or "-F" in sys.argv
@@ -39,8 +39,14 @@ def main() -> None:
         ok = stop_server(force=force)
     elif command == "restart":
         ok = restart_server(foreground=foreground, force=force)
+    elif command == "token":
+        args = [a for a in sys.argv[2:] if not a.startswith("-")]
+        username = args[0] if args else ""
+        name = args[1] if len(args) > 1 else "cli"
+        ok = issue_cli_token(username, name)
     else:
-        print(f"Invalid command. Usage: nebulonmind.py {{start|stop|restart}} [--foreground|-f] [--force|-F]")
+        print("Invalid command. Usage: nebulonmind {start|stop|restart|token <username> [name]}")
+        print("       [--foreground|-f] [--force|-F]")
         sys.exit(1)
     sys.exit(0 if ok else 1)
 

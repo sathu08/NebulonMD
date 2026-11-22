@@ -6,7 +6,6 @@ from datetime import datetime, timedelta, timezone
 from nmd_host.core.models import MemoryStatus, RetentionPolicy
 from nmd_host.core.repository import InMemoryRepository
 from nmd_host.lifecycle.forgetting import ForgettingManager
-from nmd_host.lifecycle.retention import RetentionEvaluator
 from conftest import make_memory
 
 

@@ -29,8 +29,7 @@ def health_live(request: Request) -> HealthEnvelope:
         data=health_data(
             request.app,
             provider,
-            "up" if provider.verify_backend() else "in-memory"
-            if provider.name == "in-memory" else "down",
+            "up" if provider.verify_backend() else "in-memory" if provider.name == "in-memory" else "down",
         ),
     )
 
@@ -53,13 +52,9 @@ def health_live(request: Request) -> HealthEnvelope:
 def health_ready(request: Request) -> HealthEnvelope:
     provider = request.app.state.provider
     if provider.verify_backend():
-        return HealthEnvelope(
-            message="ready", data=health_data(request.app, provider, "up")
-        )
+        return HealthEnvelope(message="ready", data=health_data(request.app, provider, "up"))
     if provider.name == "in-memory":
-        return HealthEnvelope(
-            message="ready", data=health_data(request.app, provider, "in-memory")
-        )
+        return HealthEnvelope(message="ready", data=health_data(request.app, provider, "in-memory"))
 
     return JSONResponse(
         status_code=503,
@@ -91,9 +86,7 @@ def health(request: Request) -> HealthEnvelope:
         data=health_data(
             request.app,
             provider,
-            "up"
-            if provider.verify_backend()
-            else ("down" if provider.name == "nebulondb" else "in-memory"),
+            "up" if provider.verify_backend() else ("down" if provider.name == "nebulondb" else "in-memory"),
         ),
     )
 

@@ -85,9 +85,7 @@ _THINKING_HEADER_RE = re.compile(
     re.IGNORECASE,
 )
 
-_ANALYSIS_LINE_RE = re.compile(
-    r"^\s*(#{1,4}\s+|\d+[.)]\s+[-*]?\s*|[-*]\s+|\*\*.+\*\*\s*:?\s*)$"
-)
+_ANALYSIS_LINE_RE = re.compile(r"^\s*(#{1,4}\s+|\d+[.)]\s+[-*]?\s*|[-*]\s+|\*\*.+\*\*\s*:?\s*)$")
 
 
 def _strip_reasoning(raw: str) -> str:
@@ -133,7 +131,7 @@ def _parse_tool_call(raw: str) -> Optional[AgentToolCall]:
     if first < 0 or last <= first:
         return None
     try:
-        data = json.loads(text[first: last + 1])
+        data = json.loads(text[first : last + 1])
     except json.JSONDecodeError:
         return None
     if not isinstance(data, dict) or not isinstance(data.get("tool"), str):
@@ -194,9 +192,7 @@ class AgentRuntime:
         # → recall, even if the model would have answered from nothing).
         # Only ``recall`` is ever forced — never ``remember`` — so questions
         # are never auto-stored as memories.
-        routed_intent = (
-            route_question(user_text) if self._config.router_enabled else "none"
-        )
+        routed_intent = route_question(user_text) if self._config.router_enabled else "none"
         if routed_intent == "recall" and "recall" in self._tools:
             forced_started = time.monotonic()
             try:
@@ -215,14 +211,11 @@ class AgentRuntime:
                 )
             )
             trace.recall = RecallSpan(
-                query=user_text, latency_ms=forced_ms,
+                query=user_text,
+                latency_ms=forced_ms,
             )
-            tool_results.append(
-                AgentToolResult(tool="recall", ok=forced_ok, detail=forced_detail)
-            )
-            loop.append(
-                AgentMessage(role="tool", content=forced_detail[:MAX_TURN_RESULT_CHARS])
-            )
+            tool_results.append(AgentToolResult(tool="recall", ok=forced_ok, detail=forced_detail))
+            loop.append(AgentMessage(role="tool", content=forced_detail[:MAX_TURN_RESULT_CHARS]))
         # Suggestion #4 — short-answer path: routed memory questions get a
         # 1-2 sentence instruction so "What is my name?" costs one grounded
         # turn instead of thousands of reasoning tokens.
@@ -270,9 +263,11 @@ class AgentRuntime:
                 rest = bool(getattr(reply, "estimated", True))
             except Exception:
                 from ..intelligence.providers import estimate_tokens as _est
+
                 rin, rout, rest = _est(prompt), _est(str(text)), True
             if not rin and not rout:
                 from ..intelligence.providers import estimate_tokens as _est
+
                 rin, rout, rest = _est(prompt), _est(str(text)), True
             trace.llm = LLMSpan(
                 model=model_name,
@@ -305,13 +300,9 @@ class AgentRuntime:
                                 detail=detail[:200],
                             )
                         )
-                        tool_results.append(
-                            AgentToolResult(tool="remember", ok=ok, detail=detail)
-                        )
+                        tool_results.append(AgentToolResult(tool="remember", ok=ok, detail=detail))
                         loop.append(AgentMessage(role="assistant", content=text))
-                        loop.append(
-                            AgentMessage(role="tool", content=detail[:MAX_TURN_RESULT_CHARS])
-                        )
+                        loop.append(AgentMessage(role="tool", content=detail[:MAX_TURN_RESULT_CHARS]))
                         fallback_used = True
                         # Return immediately with LLM's answer + tool result (no extra LLM call)
                         trace.turns = len(tool_results) + 1
@@ -323,7 +314,7 @@ class AgentRuntime:
                             transcript=_full_transcript(prior, user_text, loop),
                             trace=trace,
                         )
-                
+
                 loop.append(AgentMessage(role="assistant", content=text))
                 trace.turns = len(tool_results) + 1
                 trace.total_ms = (time.monotonic() - started) * 1000.0
@@ -335,16 +326,12 @@ class AgentRuntime:
                     trace=trace,
                 )
             if call.tool == "recall":
-                trace.recall = RecallSpan(
-                    query=str(call.arguments.get("query", ""))
-                )
+                trace.recall = RecallSpan(query=str(call.arguments.get("query", "")))
             tool_started = time.monotonic()
             try:
                 detail = self._tools[call.tool].run(call.arguments)
             except Exception as exc:  # defensive: one bad tool must not hang the loop
-                logger.warning(
-                    "agent tool %s failed: %s", call.tool, exc
-                )
+                logger.warning("agent tool %s failed: %s", call.tool, exc)
                 detail = f"error: tool {call.tool} failed ({type(exc).__name__})"
             tool_ms = (time.monotonic() - tool_started) * 1000.0
             ok = not detail.startswith("error")
@@ -358,13 +345,9 @@ class AgentRuntime:
             )
             if trace.recall is not None:
                 trace.recall.latency_ms = tool_ms
-            tool_results.append(
-                AgentToolResult(tool=call.tool, ok=ok, detail=detail)
-            )
+            tool_results.append(AgentToolResult(tool=call.tool, ok=ok, detail=detail))
             loop.append(AgentMessage(role="assistant", content=text))
-            loop.append(
-                AgentMessage(role="tool", content=detail[:MAX_TURN_RESULT_CHARS])
-            )
+            loop.append(AgentMessage(role="tool", content=detail[:MAX_TURN_RESULT_CHARS]))
         loop.append(
             AgentMessage(
                 role="assistant",
@@ -387,21 +370,21 @@ class AgentRuntime:
             # Create a minimal conversation with just the user's message
             conversation = Conversation.from_user_message(user_text)
             decisions = self._fallback_extractor.extract(conversation)
-            
+
             # Filter for should_remember decisions
             remember_decisions = [d for d in decisions if d.should_remember]
             if not remember_decisions:
                 return None
-            
+
             # Combine all extracted facts into one remember call
             # Use the first (strongest) decision's text as the primary fact
             primary = remember_decisions[0].candidate
             facts = [d.candidate.text for d in remember_decisions]
-            
+
             # Build remember arguments
             return {
                 "text": " | ".join(facts) if len(facts) > 1 else primary.text,
-                "category": primary.category.value if primary.category else "fact"
+                "category": primary.category.value if primary.category else "fact",
             }
         except Exception as exc:
             logger.warning("fallback extraction failed: %s", exc)

@@ -84,9 +84,7 @@ def test_build_extractor_on_without_provider_falls_back(monkeypatch):
 
 
 def test_build_extractor_on_returns_llm_extractor(monkeypatch):
-    monkeypatch.setattr(
-        "nmd_host.intelligence.providers.provider_from_env", lambda: StubProvider(_payload())
-    )
+    monkeypatch.setattr("nmd_host.intelligence.providers.provider_from_env", lambda: StubProvider(_payload()))
     extractor = _build_extractor(ServiceConfig(llm_extractor=True))
     assert isinstance(extractor, LLMExtractor)
 
@@ -112,9 +110,7 @@ def test_default_rules_ignore_third_person_fact():
 def test_toggle_on_stores_third_person_fact_via_llm(monkeypatch):
     from nmd_host.intelligence import providers as providers_module
 
-    monkeypatch.setattr(
-        providers_module, "provider_from_env", lambda: StubProvider(_payload())
-    )
+    monkeypatch.setattr(providers_module, "provider_from_env", lambda: StubProvider(_payload()))
     provider = InMemoryServiceProvider()
     provider.create_user("user_001")
     config = ServiceConfig(llm_extractor=True)
@@ -136,9 +132,7 @@ def test_toggle_on_stores_third_person_fact_via_llm(monkeypatch):
             params={"user_id": "user_001"},
         )
         assert got.status_code == 200
-        assert (
-            got.json()["data"]["memory"]["content"]["text"] == THIRD_PERSON_FACT
-        )
+        assert got.json()["data"]["memory"]["content"]["text"] == THIRD_PERSON_FACT
 
 
 def test_toggle_on_with_llm_failure_falls_back_to_rules(monkeypatch):
@@ -176,9 +170,7 @@ class EmptyProvider:
 def test_toggle_on_empty_llm_payload_falls_back_to_rules(monkeypatch):
     from nmd_host.intelligence import providers as providers_module
 
-    monkeypatch.setattr(
-        providers_module, "provider_from_env", lambda: EmptyProvider()
-    )
+    monkeypatch.setattr(providers_module, "provider_from_env", lambda: EmptyProvider())
     provider = InMemoryServiceProvider()
     provider.create_user("user_001")
     config = ServiceConfig(llm_extractor=True)
@@ -201,18 +193,14 @@ def test_toggle_on_remember_tool_uses_llm_extractor(monkeypatch):
     from nmd_host.agent import AgentConfig, AgentRuntime
     from nmd_host.intelligence import providers as providers_module
 
-    monkeypatch.setattr(
-        providers_module, "provider_from_env", lambda: StubProvider(_payload())
-    )
+    monkeypatch.setattr(providers_module, "provider_from_env", lambda: StubProvider(_payload()))
     provider = InMemoryServiceProvider()
     provider.create_user("user_001")
     bundle = provider.bundle("user_001")
 
     class _ScriptedLLM:
         def complete(self, prompt, *, system=None, temperature=0.0):
-            return type("R", (), {
-                "text": '{"tool": "remember", "arguments": {"text": "' + THIRD_PERSON_FACT + '"}}'
-            })()
+            return type("R", (), {"text": '{"tool": "remember", "arguments": {"text": "' + THIRD_PERSON_FACT + '"}}'})()
 
     llm = _ScriptedLLM()
     runtime = AgentRuntime(
@@ -244,9 +232,7 @@ def _candidate(category):
         importance=0.9,
         confidence=0.9,
         entities=["NebulonMind", "NebulonDB"],
-        relationships=[
-            {"source": "NebulonMind", "target": "NebulonDB", "relation": "BUILDS"}
-        ],
+        relationships=[{"source": "NebulonMind", "target": "NebulonDB", "relation": "BUILDS"}],
         subject="NebulonMind",
     )
 

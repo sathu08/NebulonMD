@@ -16,7 +16,6 @@ from starlette.types import Message, Receive, Scope, Send
 
 from ..core.config import ServiceConfig
 from nmd_host.core.registry import UserNotFoundError
-from nmd_host.utils.constants import DEFAULT_USERNAME
 from .schemas import HealthData, Usage
 
 logger = logging.getLogger("nmd_host.api.helpers")
@@ -46,13 +45,15 @@ def redact_llm_error(message: str) -> str:
 def background_default_user() -> str:
     """User segment the scheduled background jobs run for.
 
-    Configurable via ``NMD_BACKGROUND_USER`` (default ``nmd_user_01``). The
-    API manual triggers accept any ``user_id``; only the *automatic* nightly
+    This is the startup username (``NMD_BACKGROUND_USER``, set at
+    ``nebulonmind start`` via prompt or env). Empty when no startup user
+    was configured — callers must skip user-bound work then. The API
+    manual triggers accept any ``user_id``; only the *automatic* nightly
     consolidation / weekly summary run for this segment.
     """
-    default = os.environ.get("NMD_BACKGROUND_USER", DEFAULT_USERNAME).strip() or DEFAULT_USERNAME
-    if default.startswith("/"):
-        default = DEFAULT_USERNAME
+    default = (os.environ.get("NMD_BACKGROUND_USER", "") or "").strip()
+    if not default or default.startswith("/"):
+        return ""
     return default
 
 
@@ -81,9 +82,7 @@ def build_extractor(config: ServiceConfig):
 def intelligence(bundle, extractor):
     from nmd_host.intelligence.bridge import MemoryIntelligence
 
-    return MemoryIntelligence(
-        bundle.repository, user_id=bundle.user_id, extractor=extractor
-    )
+    return MemoryIntelligence(bundle.repository, user_id=bundle.user_id, extractor=extractor)
 
 
 def decide_with_fallback(bundle, conversation, extractor):
@@ -103,15 +102,11 @@ def decide_with_fallback(bundle, conversation, extractor):
     except Exception as exc:
         if extractor is None:
             raise
-        logger.warning(
-            "LLM extraction failed (%s); falling back to rule extraction", exc
-        )
+        logger.warning("LLM extraction failed (%s); falling back to rule extraction", exc)
         engine = intelligence(bundle, None)
         decisions = engine.decide(conversation)
     if extractor is not None and not decisions:
-        logger.warning(
-            "LLM extraction returned no decisions; falling back to rule extraction"
-        )
+        logger.warning("LLM extraction returned no decisions; falling back to rule extraction")
         engine = intelligence(bundle, None)
         decisions = engine.decide(conversation)
     return decisions, engine
@@ -125,23 +120,145 @@ def extractor_usage(extractor) -> Usage:
         u = last() if callable(last) else None
         if isinstance(u, dict) and (u.get("tokens_in") or u.get("tokens_out")):
             tin, tout = int(u.get("tokens_in", 0)), int(u.get("tokens_out", 0))
-            return Usage(tokens_in=tin, tokens_out=tout, tokens_total=tin + tout,
-                         estimated=bool(u.get("estimated", True)))
+            return Usage(
+                tokens_in=tin, tokens_out=tout, tokens_total=tin + tout, estimated=bool(u.get("estimated", True))
+            )
     except Exception:
         pass
     return Usage(tokens_in=0, tokens_out=0, tokens_total=0, estimated=True)
 
 
-def bundle_for(provider, user_id: str):
-    """Resolve the user's ServiceBundle or raise the standard 403."""
+def _presented_token(request) -> str:
+    """Extract Bearer / X-API-Key from a FastAPI request (empty when absent)."""
     try:
-        return provider.bundle(user_id)
+        auth = (request.headers.get("authorization") or "").strip()
+        if auth:
+            scheme, _, creds = auth.partition(" ")
+            if scheme.lower() == "bearer" and creds.strip():
+                return creds.strip()
+        api_key = (request.headers.get("x-api-key") or "").strip()
+        if api_key:
+            return api_key
+    except Exception:
+        pass
+    return ""
+
+
+# Token scopes (least privilege). A token with an EMPTY scope list is a
+# full-access token (the default for entry tokens); a token with a
+# non-empty list may only call routes whose ``require`` scope it holds.
+SCOPE_READ = "memory:read"
+SCOPE_WRITE = "memory:write"
+SCOPE_AGENT = "agent:chat"
+SCOPE_ADMIN_TOKENS = "admin:tokens"
+SCOPE_ADMIN_DB = "admin:db"
+
+
+def _scopes_allow(granted: list, required: str | None) -> bool:
+    """Empty ``granted`` (or ``None`` require) means full access."""
+    if not required:
+        return True
+    if not granted:
+        return True
+    return required in granted
+
+
+def _deny_scope(required: str) -> HTTPException:
+    return HTTPException(
+        status_code=403,
+        detail=f"token lacks required scope {required!r}",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+
+
+def bundle_for(provider, user_id: str, request=None, require: str | None = None):
+    """Resolve the user's ServiceBundle or raise the standard 403/401.
+
+    Token rule (multi-token, per-user):
+    * a valid per-user ``nmd_...`` token must own ``user_id``.
+    * users with zero tokens stay open (backfill + offline tests).
+    * users with >=1 non-revoked token REQUIRE a valid token -> 401 otherwise.
+    * cross-user use (alice token + ``?user_id=bob``) -> 403.
+    * ``require`` (a scope) is enforced on verified tokens: empty-scope
+      tokens are full-access; scoped tokens must hold it -> 403 otherwise.
+    ``request=None`` (background jobs / internal) bypasses token checks.
+    """
+    try:
+        bundle = provider.bundle(user_id)
     except UserNotFoundError as exc:
         raise HTTPException(
             status_code=403,
             detail=str(exc),
             headers={"WWW-Authenticate": "NebulonMindUser"},
         ) from exc
+    if request is None:
+        return bundle
+    presented = _presented_token(request)
+    registry = None
+    try:
+        registry = provider.registry()
+    except Exception:
+        registry = None
+    verified = None
+    if presented and registry is not None and hasattr(registry, "verify_token"):
+        try:
+            verified = registry.verify_token(presented)
+        except Exception:
+            verified = None
+    if verified is not None:
+        if (verified.get("username") or "") != (user_id or "").strip():
+            raise HTTPException(
+                status_code=403,
+                detail="token does not own this user",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        granted = list(verified.get("scopes") or [])
+        if not _scopes_allow(granted, require):
+            raise _deny_scope(require)
+        return bundle
+    # No valid per-user token presented: enforce only when the user owns tokens.
+    needs_token = False
+    if registry is not None and hasattr(registry, "user_has_tokens"):
+        try:
+            needs_token = bool(registry.user_has_tokens(user_id))
+        except Exception:
+            needs_token = False
+    if needs_token:
+        raise HTTPException(
+            status_code=401,
+            detail="authentication required (per-user token)",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return bundle
+
+
+def require_service(request, require: str | None = None) -> dict:
+    """Gate for user-less service routes (config, system, scheduler status).
+
+    Requires a valid per-user token (any user) and, when ``require`` is set,
+    the matching scope (empty-scope tokens are full-access). Returns the
+    verified token info. No ``user_id`` binding — the token owner is whoever
+    holds it. Raises 401 (missing/invalid) or 403 (scope).
+    """
+    presented = _presented_token(request)
+    provider = getattr(request.app.state, "provider", None)
+    registry = provider.registry() if provider is not None and hasattr(provider, "registry") else None
+    verified = None
+    if presented and registry is not None and hasattr(registry, "verify_token"):
+        try:
+            verified = registry.verify_token(presented)
+        except Exception:
+            verified = None
+    if verified is None:
+        raise HTTPException(
+            status_code=401,
+            detail="authentication required (per-user token)",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    granted = list(verified.get("scopes") or [])
+    if not _scopes_allow(granted, require):
+        raise _deny_scope(require)
+    return verified
 
 
 def require_memory(bundle, memory_id: str):
@@ -194,11 +311,7 @@ class ConsoleAssetCacheMiddleware:
 
                 async def send_no_cache(message: Message) -> None:
                     if message["type"] == "http.response.start":
-                        headers = [
-                            (k, v)
-                            for k, v in message.get("headers", [])
-                            if k.lower() != b"cache-control"
-                        ]
+                        headers = [(k, v) for k, v in message.get("headers", []) if k.lower() != b"cache-control"]
                         headers.append((b"cache-control", b"no-cache"))
                         message = {**message, "headers": headers}
                     await send(message)

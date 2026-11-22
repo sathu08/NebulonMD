@@ -424,9 +424,11 @@ chat agent never hears about them.
 | `TaskAgent` | weekly "what did I work on" summary: scans memories in a look-back window (default 7 days), groups by category, renders a summary (template-based by default; an optional LLM only *rewrites* it), and persists it through the ingest gate so it is retrievable like any other memory |
 | `BackgroundScheduler` | in-process cron scheduler (5-field expressions, lists + `*/n` steps) running jobs via `asyncio.to_thread`; per-job state is in-memory only — no new persistent store. Start/stop are bound to the API service lifespan |
 
-Default jobs (for `NMD_BACKGROUND_USER`, default `nmd_user_01`): nightly memory
+Default jobs (for the startup username `NMD_BACKGROUND_USER`, set at
+`nebulonmind start`; no hardcoded default user): nightly memory
 consolidation at `0 2 * * *`, a weekly summary at `0 9 * * 0` (Sundays), and the
 auto-delete sweep `auto_delete_expired` — daily by default (`0 3 * * *`).
+When no startup username is configured the automatic jobs stay disabled.
 Schedules live as constants in `nmd_host/utils/constants.py`
 (`MEMORY_CONSOLIDATION_CRON_DEFAULT`, `WEEKLY_SUMMARY_CRON_DEFAULT`,
 `AUTO_DELETE_CRON_DEFAULT`); the auto-delete cron is overridable via

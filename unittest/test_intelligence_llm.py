@@ -39,9 +39,7 @@ VALID_PAYLOAD = {
                 "importance": 0.85,
                 "confidence": 0.9,
                 "entities": ["Python"],
-                "relationships": [
-                    {"source": "Sathya", "target": "Python", "relation": "HAS_SKILL"}
-                ],
+                "relationships": [{"source": "Sathya", "target": "Python", "relation": "HAS_SKILL"}],
                 "subject": "Sathya",
             },
             "should_remember": True,
@@ -109,13 +107,13 @@ def test_rejects_unparseable_reply():
 
 def test_parse_json_fenced():
     schema = MemoryDecisionList
-    raw = '```json\n' + '{"decisions": []}\n' + '```'
+    raw = "```json\n" + '{"decisions": []}\n' + "```"
     assert _parse_json(raw, schema).decisions == []
 
 
 def test_parse_json_prose_wrapped():
     raw = 'Here you go:\n{"decisions": []}\nHope that helps.'
-    assert _parse_json(raw, schema := MemoryDecisionList).decisions == []
+    assert _parse_json(raw, MemoryDecisionList).decisions == []
 
 
 def test_validation_drops_invalid_llm_output():
@@ -140,9 +138,7 @@ def test_min_confidence_filter():
 
 def test_engine_drives_llm_extractor_end_to_end():
     engine = MemoryDecisionEngine(LLMExtractor(FakeProvider(VALID_PAYLOAD)))
-    decisions = engine.extract(
-        Conversation.from_user_message("My name is Sathya. Let's grab coffee tomorrow.")
-    )
+    decisions = engine.extract(Conversation.from_user_message("My name is Sathya. Let's grab coffee tomorrow."))
     assert len(decisions) == 2
     assert all(d.candidate.category in (MemoryCategory.IDENTITY, MemoryCategory.SKILL) for d in decisions)
 

@@ -138,7 +138,7 @@ def test_multi_user_isolation(api_client, unique_user):
 def test_update_and_delete(api_client, unique_user):
     mind = build_mind(unique_user, api_client)
     stored = mind.store(make_memory("user likes coffee", entities=["Coffee"], user_id=unique_user))
-    updated = mind.update(stored.memory_id, {"content": {"text": "user likes tea"}})
+    mind.update(stored.memory_id, {"content": {"text": "user likes tea"}})
     assert mind.get(stored.memory_id).content.text == "user likes tea"
     assert mind.vector.count() == 1
 
@@ -178,9 +178,7 @@ def test_provenance_source_memory_id_persisted(api_client, unique_user):
 
 def test_delete_keeps_shared_entities_and_other_memories(api_client, unique_user):
     mind = build_mind(unique_user, api_client)
-    memory_a = mind.store(
-        make_memory("Sathya works with Python", entities=["Sathya", "Python"], user_id=unique_user)
-    )
+    memory_a = mind.store(make_memory("Sathya works with Python", entities=["Sathya", "Python"], user_id=unique_user))
     memory_b = mind.store(
         make_memory("I use Python for NebulonDB", entities=["Python", "NebulonDB"], user_id=unique_user)
     )

@@ -9,7 +9,7 @@ context semantics (Phases 1–3 stay the single source of behaviour).
 
 from __future__ import annotations
 
-from typing import Generic, List, Literal, Optional, TypeVar
+from typing import Any, Generic, List, Literal, Optional, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -77,7 +77,9 @@ class MemoryCreate(Memory):
     """
 
     lang: Optional[str] = None
-    memory_type: Optional[Literal["working", "short_term", "long_term", "episodic", "semantic", "knowledge", "doc"]] = None
+    memory_type: Optional[Literal["working", "short_term", "long_term", "episodic", "semantic", "knowledge", "doc"]] = (
+        None
+    )
 
     model_config = ConfigDict(
         json_schema_extra={"examples": [{k: v for k, v in _MEMORY_EXAMPLE.items() if k != "memory_id"}]}
@@ -111,11 +113,7 @@ class MemoryUpdate(BaseModel):
 
     model_config = ConfigDict(
         extra="forbid",
-        json_schema_extra={
-            "examples": [
-                {"status": "archived", "importance": {"score": 0.9, "confidence": 0.8}}
-            ]
-        },
+        json_schema_extra={"examples": [{"status": "archived", "importance": {"score": 0.9, "confidence": 0.8}}]},
     )
 
     content: Optional[MemoryContent] = None
@@ -126,7 +124,9 @@ class MemoryUpdate(BaseModel):
     entities: Optional[List[str]] = None
     relationships: Optional[List[Relationship]] = None
     lang: Optional[str] = None
-    memory_type: Optional[Literal["working", "short_term", "long_term", "episodic", "semantic", "knowledge", "doc"]] = None
+    memory_type: Optional[Literal["working", "short_term", "long_term", "episodic", "semantic", "knowledge", "doc"]] = (
+        None
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -164,8 +164,8 @@ class HealthData(BaseModel):
     """Health-check payload: service metadata + backend reachability.
 
     No backend credentials or connection settings are ever included —
-    NebulonDB credentials stay inside ``NebulonMind`` (the API authenticates
-    only when the optional ``NMD_API_AUTH_TOKEN`` is configured).
+    NebulonMind credentials stay inside ``NebulonMind`` (every data route
+    requires a per-user API token).
     """
 
     service: str = "NebulonMind"
@@ -202,6 +202,44 @@ class UserData(BaseModel):
     username: str
     user_id: str
     created: bool = False
+    # Per-user token (multi-token): returned ONCE on creation / explicit issue.
+    # Never persisted in plaintext server-side; client must save it now.
+    token: Optional[str] = Field(default=None, description="Plaintext API token (shown once)")
+    token_id: Optional[str] = Field(default=None, description="Token id for revoke")
+    save_required: bool = Field(default=False, description="Client must save token now")
+
+
+class TokenCreateRequest(BaseModel):
+    """Input to ``POST /api/NebulonMind/user/tokens``."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    name: str = Field(..., min_length=1, max_length=64, description="Token label (unique per user)")
+    scopes: List[str] = Field(default_factory=list, description="Optional scope labels")
+    expires_at: Optional[str] = Field(default=None, description="Optional ISO expiry")
+
+
+class TokenData(BaseModel):
+    """Public token metadata (never hash/plaintext except on create)."""
+
+    token_id: str = ""
+    name: str = ""
+    prefix: str = ""
+    scopes: List[str] = Field(default_factory=list)
+    created_at: str = ""
+    expires_at: Optional[str] = None
+    last_used_at: Optional[str] = None
+    revoked: bool = False
+    # Only present on create (once):
+    token: Optional[str] = Field(default=None, description="Plaintext (shown once)")
+    save_required: bool = Field(default=False)
+
+
+class TokenListData(BaseModel):
+    """Token list for a user."""
+
+    username: str = ""
+    tokens: List[TokenData] = Field(default_factory=list)
 
 
 # ---------------------------------------------------------------------- #
@@ -258,12 +296,8 @@ class IntelligenceInput(BaseModel):
 
     model_config = ConfigDict(str_strip_whitespace=True)
 
-    text: Optional[str] = Field(
-        None, description="Convenience: a single user message, treated as one turn"
-    )
-    conversation: Optional[Conversation] = Field(
-        None, description="Full multi-turn conversation (Step 2 input schema)"
-    )
+    text: Optional[str] = Field(None, description="Convenience: a single user message, treated as one turn")
+    conversation: Optional[Conversation] = Field(None, description="Full multi-turn conversation (Step 2 input schema)")
 
     @model_validator(mode="after")
     def _require_input(self) -> "IntelligenceInput":
@@ -283,16 +317,11 @@ class IntelligenceDecideRequest(IntelligenceInput):
     include_rejected: bool = Field(
         False,
         description=(
-            "Also return candidates the engine deliberately rejected "
-            "(weak-signal decisions), for logging/monitoring"
+            "Also return candidates the engine deliberately rejected (weak-signal decisions), for logging/monitoring"
         ),
     )
 
-    model_config = ConfigDict(
-        json_schema_extra={
-            "examples": [{"text": "My name is Sathya. I work with Python."}]
-        }
-    )
+    model_config = ConfigDict(json_schema_extra={"examples": [{"text": "My name is Sathya. I work with Python."}]})
 
 
 class IntelligenceProcessRequest(IntelligenceInput):
@@ -306,11 +335,7 @@ class IntelligenceProcessRequest(IntelligenceInput):
         ),
     )
 
-    model_config = ConfigDict(
-        json_schema_extra={
-            "examples": [{"text": "My name is Sathya. I like hiking."}]
-        }
-    )
+    model_config = ConfigDict(json_schema_extra={"examples": [{"text": "My name is Sathya. I like hiking."}]})
 
 
 class Usage(BaseModel):
@@ -421,13 +446,9 @@ class EvaluationRunRequest(BaseModel):
         None,
         description="Inline items override the bundled dataset when provided",
     )
-    dataset: str = Field(
-        "memory_test_v1", description="Name of the bundled dataset to run"
-    )
+    dataset: str = Field("memory_test_v1", description="Name of the bundled dataset to run")
     top_k: int = Field(5, ge=1, le=50, description="Memories recalled per question")
-    max_items: int = Field(
-        100, ge=1, le=500, description="Bounded number of questions to run"
-    )
+    max_items: int = Field(100, ge=1, le=500, description="Bounded number of questions to run")
     seed: bool = Field(True, description="Pre-store dataset facts before running")
 
 
@@ -546,6 +567,8 @@ class BackgroundSchedulerStatus(BaseModel):
 
 HealthEnvelope = Envelope[HealthData]
 UserEnvelope = Envelope[UserData]
+TokenEnvelope = Envelope[TokenData]
+TokenListEnvelope = Envelope[TokenListData]
 MemoryEnvelope = Envelope[MemoryData]
 DeleteEnvelope = Envelope[DeleteData]
 SearchEnvelope = Envelope[SearchData]
@@ -608,6 +631,11 @@ __all__ = [
     "RelateEnvelope",
     "SearchData",
     "SearchEnvelope",
+    "TokenCreateRequest",
+    "TokenData",
+    "TokenEnvelope",
+    "TokenListData",
+    "TokenListEnvelope",
     "UserCreateRequest",
     "UserData",
     "UserEnvelope",

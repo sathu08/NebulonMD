@@ -8,7 +8,6 @@ plus duplicate detection and temporary-memory expiration/cleanup.
 
 from datetime import datetime, timedelta, timezone
 
-import pytest
 
 from nmd_host.core.models import RetentionPolicy
 from nmd_host.core.mind import NebulonMind
@@ -27,9 +26,7 @@ from conftest import make_memory
 def test_offline_conversation_to_context():
     repo = InMemoryRepository()
     intelligence = MemoryIntelligence(repo, user_id="user_007")
-    conversation = Conversation.from_user_message(
-        "My name is Sathya. I work with Python for backend services."
-    )
+    conversation = Conversation.from_user_message("My name is Sathya. I work with Python for backend services.")
     decisions = intelligence.decide(conversation)
     memories = [candidate_to_memory(d.candidate, "user_007") for d in decisions]
 
@@ -125,9 +122,7 @@ def test_offline_supersede_flow():
 
     stored_samsung = repo.create(samsung)
     assert stored_samsung.status is MemoryStatus.ACTIVE
-    assert manager.archive_superseded(
-        stored_samsung.memory_id or "", verdict.superseded_memory_ids
-    ) == 1
+    assert manager.archive_superseded(stored_samsung.memory_id or "", verdict.superseded_memory_ids) == 1
 
     old = repo.get(apple.memory_id)
     assert old.status is MemoryStatus.ARCHIVED
@@ -168,9 +163,7 @@ def test_live_conversation_to_context(api_client, unique_user):
     intelligence = MemoryIntelligence(mind, user_id=unique_user)
     manager = build_lifecycle_manager(NebulonMindRepository(mind), searcher=mind)
 
-    conversation = Conversation.from_user_message(
-        "My name is Sathya. I work with Python for backend services."
-    )
+    conversation = Conversation.from_user_message("My name is Sathya. I work with Python for backend services.")
     decisions = intelligence.decide(conversation)
     memories = [candidate_to_memory(d.candidate, unique_user) for d in decisions]
     assert len(memories) == 2

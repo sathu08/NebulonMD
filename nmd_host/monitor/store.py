@@ -45,16 +45,12 @@ class InMemoryMonitorStore:
         items.sort(key=lambda t: t.created_at_ms, reverse=True)
         needle = (q or "").strip().lower()
         if needle:
-            items = [
-                t for t in items
-                if needle in (t.input_text or "").lower()
-                or needle in (t.answer or "").lower()
-            ]
+            items = [t for t in items if needle in (t.input_text or "").lower() or needle in (t.answer or "").lower()]
         if tool:
             items = [t for t in items if tool in (t.tools_used or [])]
         if ok is not None:
             items = [t for t in items if t.ok is ok]
-        return items[offset: offset + max(0, limit)]
+        return items[offset : offset + max(0, limit)]
 
     def stats(self, *, since_ms: int = 0) -> MonitorStats:
         items = [t for t in self._traces.values() if t.created_at_ms >= since_ms]
@@ -92,7 +88,7 @@ class InMemoryMonitorStore:
         if trace_id:
             items = [t for t in items if t.trace_id == trace_id]
         items.sort(key=lambda f: f.created_at_ms, reverse=True)
-        return items[offset: offset + max(0, limit)]
+        return items[offset : offset + max(0, limit)]
 
 
 class NebulonDBMonitorStore:
@@ -176,16 +172,12 @@ class NebulonDBMonitorStore:
         items.sort(key=lambda t: t.created_at_ms, reverse=True)
         needle = (q or "").strip().lower()
         if needle:
-            items = [
-                t for t in items
-                if needle in (t.input_text or "").lower()
-                or needle in (t.answer or "").lower()
-            ]
+            items = [t for t in items if needle in (t.input_text or "").lower() or needle in (t.answer or "").lower()]
         if tool:
             items = [t for t in items if tool in (t.tools_used or [])]
         if ok is not None:
             items = [t for t in items if t.ok is ok]
-        return items[offset: offset + max(0, limit)]
+        return items[offset : offset + max(0, limit)]
 
     def stats(self, *, since_ms: int = 0) -> MonitorStats:
         mem = InMemoryMonitorStore(self._user_id)
@@ -224,8 +216,7 @@ class NebulonDBMonitorStore:
     def get_feedback(self, trace_id: str = "", limit: int = 50, offset: int = 0) -> List[MonitorFeedback]:
         """Get feedback entries, optionally filtered by trace_id."""
         try:
-            records = self._api.get_data(
-                self.FEEDBACK_CORPUS, f"user_{self._user_id}", "cosmos")
+            records = self._api.get_data(self.FEEDBACK_CORPUS, f"user_{self._user_id}", "cosmos")
         except Exception:
             return []
         items: List[MonitorFeedback] = []
@@ -243,7 +234,7 @@ class NebulonDBMonitorStore:
             if not trace_id or fb.trace_id == trace_id:
                 items.append(fb)
         items.sort(key=lambda f: f.created_at_ms, reverse=True)
-        return items[offset: offset + max(0, limit)]
+        return items[offset : offset + max(0, limit)]
 
 
 def monitor_store_for(provider: Any, username: str):

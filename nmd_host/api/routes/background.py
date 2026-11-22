@@ -7,7 +7,7 @@ import logging
 from fastapi import APIRouter, Body, Query, Request
 
 from nmd_host.utils.constants import DEFAULT_USERNAME
-from ..helpers import bundle_for
+from ..helpers import SCOPE_WRITE, bundle_for, require_service
 from ..schemas import (
     BackgroundAgentEnvelope,
     BackgroundAgentReport,
@@ -37,13 +37,12 @@ router = APIRouter()
 )
 def background_memory_run(
     request: Request,
-    body: BackgroundMemoryRunRequest = Body(...,
-        description="Memory Agent run options"),
+    body: BackgroundMemoryRunRequest = Body(..., description="Memory Agent run options"),
     user_id: str = Query(DEFAULT_USERNAME, description="Registered NebulonMind username"),
 ) -> BackgroundAgentEnvelope:
     from nmd_host.agents import MemoryAgent
 
-    bundle = bundle_for(request.app.state.provider, user_id)
+    bundle = bundle_for(request.app.state.provider, user_id, request, require=SCOPE_WRITE)
     report = MemoryAgent(
         bundle.repository,
         bundle.manager,
@@ -74,13 +73,12 @@ def background_memory_run(
 )
 def background_task_run(
     request: Request,
-    body: BackgroundTaskRunRequest = Body(...,
-        description="Task Agent run options"),
+    body: BackgroundTaskRunRequest = Body(..., description="Task Agent run options"),
     user_id: str = Query(DEFAULT_USERNAME, description="Registered NebulonMind username"),
 ) -> BackgroundAgentEnvelope:
     from nmd_host.agents import TaskAgent
 
-    bundle = bundle_for(request.app.state.provider, user_id)
+    bundle = bundle_for(request.app.state.provider, user_id, request, require=SCOPE_WRITE)
     report = TaskAgent(
         bundle.repository,
         bundle.manager,
@@ -110,6 +108,7 @@ def background_task_run(
     response_model=BackgroundStatusEnvelope,
 )
 def background_status(request: Request) -> BackgroundStatusEnvelope:
+    require_service(request)
     snapshot = request.app.state.scheduler.snapshot()
     return BackgroundStatusEnvelope(
         message="background scheduler status",

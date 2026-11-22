@@ -46,12 +46,8 @@ def _size_ratio_ok(text_a: str, text_b: str) -> bool:
 
 def content_similarity(memory_a: Memory, memory_b: Memory) -> float:
     """Lexical similarity of two memories (text + summary)."""
-    text_a = " ".join(
-        filter(None, [memory_a.content.text, memory_a.content.summary])
-    )
-    text_b = " ".join(
-        filter(None, [memory_b.content.text, memory_b.content.summary])
-    )
+    text_a = " ".join(filter(None, [memory_a.content.text, memory_a.content.summary]))
+    text_b = " ".join(filter(None, [memory_b.content.text, memory_b.content.summary]))
     return text_similarity(text_a, text_b)
 
 
@@ -92,9 +88,7 @@ class DuplicateDetector:
         self._semantic_threshold = semantic_threshold
         self._semantic_top_k = semantic_top_k
 
-    def find_duplicate(
-        self, memory: Memory, candidates: List[Memory]
-    ) -> Optional[Memory]:
+    def find_duplicate(self, memory: Memory, candidates: List[Memory]) -> Optional[Memory]:
         """Return the first candidate that duplicates ``memory``, else None."""
         result = self.check(memory, candidates)
         if result.existing_memory_id is None:
@@ -123,20 +117,15 @@ class DuplicateDetector:
     # Internals                                                          #
     # ------------------------------------------------------------------ #
 
-    def _compare(
-        self, memory: Memory, candidate: Memory, threshold: Optional[float]
-    ) -> DuplicateResult:
+    def _compare(self, memory: Memory, candidate: Memory, threshold: Optional[float]) -> DuplicateResult:
         if memory.memory_id and memory.memory_id == candidate.memory_id:
             return DuplicateResult(True, candidate.memory_id, 1.0)
 
-        if normalize_text(memory.content.text) == normalize_text(
-            candidate.content.text
-        ):
+        if normalize_text(memory.content.text) == normalize_text(candidate.content.text):
             return DuplicateResult(True, candidate.memory_id, 1.0)
 
-        if (
-            memory.classification.category == candidate.classification.category
-            and _size_ratio_ok(memory.content.text, candidate.content.text)
+        if memory.classification.category == candidate.classification.category and _size_ratio_ok(
+            memory.content.text, candidate.content.text
         ):
             similarity = content_similarity(memory, candidate)
             if similarity >= (threshold or self._content_threshold):

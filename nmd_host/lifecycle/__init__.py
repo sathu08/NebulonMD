@@ -6,7 +6,7 @@ and context building. Consumes Step 1 repositories (never ``ndb_host``)
 and already-extracted Step 2 ``Memory`` objects.
 """
 
-from .consolidation import ConsolidationDecision, MemoryConsolidator
+from .consolidation import ConsolidationDecision
 from .context import ContextConfig, MemoryContextBuilder
 from .deduplication import (
     DuplicateDetector,

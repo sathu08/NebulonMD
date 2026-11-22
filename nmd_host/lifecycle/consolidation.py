@@ -90,9 +90,7 @@ class MemoryConsolidator:
     # Internals                                                          #
     # ------------------------------------------------------------------ #
 
-    def _similar_components(
-        self, memories: List[Memory]
-    ) -> List[List[Memory]]:
+    def _similar_components(self, memories: List[Memory]) -> List[List[Memory]]:
         """Connected components of the pairwise similarity graph.
 
         Two memories are linked only when they share a user and a category
@@ -153,9 +151,7 @@ class MemoryConsolidator:
 
         return text_similarity(frame_a, frame_b) >= 0.6
 
-    def _component_reason(
-        self, component: List[Memory]
-    ) -> List[Tuple[str, List[str], str]]:
+    def _component_reason(self, component: List[Memory]) -> List[Tuple[str, List[str], str]]:
         """Decide the outcome for one similar group (conservative by design)."""
         ids = [m.memory_id for m in component]
         if self._has_conflict(component):
@@ -163,8 +159,7 @@ class MemoryConsolidator:
                 (
                     "IGNORE",
                     ids,
-                    "conflicting facts detected; similarity does not imply "
-                    "truth equivalence — do not merge",
+                    "conflicting facts detected; similarity does not imply truth equivalence — do not merge",
                 )
             ]
         if self._has_version_drift(component):
@@ -180,8 +175,7 @@ class MemoryConsolidator:
             (
                 "MERGE",
                 ids,
-                "near-identical content and category; merge candidate — no "
-                "automatic merge performed",
+                "near-identical content and category; merge candidate — no automatic merge performed",
             )
         ]
 
@@ -212,10 +206,7 @@ class MemoryConsolidator:
         slots_b = _memory_slots(memory_b)
         if not slots_a or not slots_b:
             return False
-        return any(
-            key in slots_b and slots_b[key] != value_a
-            for key, value_a in slots_a.items()
-        )
+        return any(key in slots_b and slots_b[key] != value_a for key, value_a in slots_a.items())
 
     @staticmethod
     def _has_version_drift(component: List[Memory]) -> bool:

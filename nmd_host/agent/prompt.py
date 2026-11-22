@@ -85,7 +85,7 @@ CONFLICT_HANDLING_POLICY = (
     "slot, e.g. two different employers), compare their created/updated "
     "timestamps, treat the newest as current, and state both the new value "
     "and the older one you are setting aside. A memory tagged "
-    "\"superseded\" is outdated: use it for history only, never as your "
+    '"superseded" is outdated: use it for history only, never as your '
     "current answer. "
     "If the user's new statement conflicts with a recalled memory, prefer the "
     "user's latest explicit statement in this conversation, and let the user "
@@ -95,7 +95,7 @@ CONFLICT_HANDLING_POLICY = (
 
 SESSION_BEHAVIOR_POLICY = (
     "The transcript you receive is the whole conversation so far. Use it for "
-    "continuity and pronouns (\"I\", \"my\", \"that\", \"it\") exactly as the "
+    'continuity and pronouns ("I", "my", "that", "it") exactly as the '
     "user does. Return the full, clean conversation in the transcript so "
     "multi-turn sessions stay coherent."
 )
@@ -111,8 +111,8 @@ RESPONSE_POLICY = (
 )
 
 TOOL_FAILURE_BEHAVIOR = (
-    "If a tool fails, report the failure plainly (\"the memory operation "
-    "failed\") and continue. Never pretend a failed remember succeeded, and "
+    'If a tool fails, report the failure plainly ("the memory operation '
+    'failed") and continue. Never pretend a failed remember succeeded, and '
     "never loop the same failing call endlessly — after one failure, stop and "
     "answer from what you have."
 )
@@ -136,61 +136,24 @@ TERMINATION_BEHAVIOR = (
 # --------------------------------------------------------------------------- #
 
 _BEHAVIOR_LINES: List[str] = [
-    (
-        "1. Identity\n"
-        + AGENT_IDENTITY
-    ),
-    (
-        "2. Memory usage policy\n"
-        + MEMORY_USAGE_POLICY
-    ),
-    (
-        "3. remember tool policy\n"
-        + REMEMBER_TOOL_POLICY
-    ),
-    (
-        "4. recall tool policy\n"
-        + RECALL_TOOL_POLICY
-    ),
-    (
-        "5. Tool-call protocol\n"
-        + TOOL_CALL_PROTOCOL
-    ),
-    (
-        "6. Hallucination policy\n"
-        + HALLUCINATION_POLICY
-    ),
-    (
-        "7. Conflicting memories\n"
-        + CONFLICT_HANDLING_POLICY
-    ),
-    (
-        "8. Session & conversation behaviour\n"
-        + SESSION_BEHAVIOR_POLICY
-    ),
-    (
-        "9. Response policy\n"
-        + RESPONSE_POLICY
-    ),
-    (
-        "10. Tool failure behaviour\n"
-        + TOOL_FAILURE_BEHAVIOR
-    ),
-    (
-        "11. Memory provenance\n"
-        + MEMORY_PROVENANCE_REQUIREMENTS
-    ),
-    (
-        "12. Termination behaviour\n"
-        + TERMINATION_BEHAVIOR
-    ),
+    ("1. Identity\n" + AGENT_IDENTITY),
+    ("2. Memory usage policy\n" + MEMORY_USAGE_POLICY),
+    ("3. remember tool policy\n" + REMEMBER_TOOL_POLICY),
+    ("4. recall tool policy\n" + RECALL_TOOL_POLICY),
+    ("5. Tool-call protocol\n" + TOOL_CALL_PROTOCOL),
+    ("6. Hallucination policy\n" + HALLUCINATION_POLICY),
+    ("7. Conflicting memories\n" + CONFLICT_HANDLING_POLICY),
+    ("8. Session & conversation behaviour\n" + SESSION_BEHAVIOR_POLICY),
+    ("9. Response policy\n" + RESPONSE_POLICY),
+    ("10. Tool failure behaviour\n" + TOOL_FAILURE_BEHAVIOR),
+    ("11. Memory provenance\n" + MEMORY_PROVENANCE_REQUIREMENTS),
+    ("12. Termination behaviour\n" + TERMINATION_BEHAVIOR),
 ]
 
 DEFAULT_SYSTEM_PROMPT = "\n\n".join(_BEHAVIOR_LINES)
 
 TOOL_CALL_INSTRUCTION = (
-    "Available tools (call exactly one per tool-turn, exactly one JSON object "
-    "each, no prose alongside it):"
+    "Available tools (call exactly one per tool-turn, exactly one JSON object each, no prose alongside it):"
 )
 
 

@@ -11,8 +11,6 @@ logic. Everything here runs offline (no live NebulonDB needed):
 * idempotency of repeated store / update / delete
 """
 
-import threading
-import time
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -59,13 +57,21 @@ class _FakeBackend:
             raise RuntimeError(f"injected {method} failure")
 
     def _records_of(self, corpus: str, segment: str) -> list:
-        return [
-            r
-            for r in self._records.values()
-            if r["corpus"] == corpus and r["segment"] == segment
-        ]
+        return [r for r in self._records.values() if r["corpus"] == corpus and r["segment"] == segment]
 
-    def load_segment(self, corpus, segment, ndb_type, records, set_columns=None, is_precomputed=None, lang_type=None, doc_type=None, lang=None, metadata=None):
+    def load_segment(
+        self,
+        corpus,
+        segment,
+        ndb_type,
+        records,
+        set_columns=None,
+        is_precomputed=None,
+        lang_type=None,
+        doc_type=None,
+        lang=None,
+        metadata=None,
+    ):
         loaded: list = []
         for record in records:
             self._next_id += 1
@@ -230,9 +236,7 @@ class _RejectingClient(NebulonDBClient):
 
     def __init__(self, config: NebulonDBConfig) -> None:
         super().__init__(config)
-        self._session = _FakeSession(
-            response=_FakeResponse({"success": False, "message": "rejected by backend"})
-        )
+        self._session = _FakeSession(response=_FakeResponse({"success": False, "message": "rejected by backend"}))
 
 
 def _dead_config() -> NebulonDBConfig:
@@ -265,9 +269,7 @@ def test_client_rejection_is_controlled_error():
 
 def test_client_server_error_without_message_is_controlled_error():
     client = NebulonDBClient(NebulonDBConfig(host="localhost", port=6969))
-    client._session = _FakeSession(
-        response=_FakeResponse("server blew up", status_code=502)
-    )
+    client._session = _FakeSession(response=_FakeResponse("server blew up", status_code=502))
     with pytest.raises(NebulonDBError, match="HTTP 502"):
         client.verify()
 
@@ -514,9 +516,7 @@ def test_concurrent_requests_keep_users_isolated():
         )
         if resp.status_code != 201:
             errors.append(resp.text)
-        hits = client.get(
-            f"{API}/search", params={"query": "only", "user_id": user_id}
-        ).json()["data"]["results"]
+        hits = client.get(f"{API}/search", params={"query": "only", "user_id": user_id}).json()["data"]["results"]
         if any(user_id not in h["content"]["text"] for h in hits):
             leaked.append(hits)
 

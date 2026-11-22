@@ -44,10 +44,12 @@ def test_reordered_tokens_duplicate():
 
 
 def test_similar_content_same_category_duplicate():
-    a, b = _memories([
-        ("User works with Python for backend services", "skill"),
-        ("User works with Python for backend services and databases", "skill"),
-    ])
+    a, b = _memories(
+        [
+            ("User works with Python for backend services", "skill"),
+            ("User works with Python for backend services and databases", "skill"),
+        ]
+    )
     result = DuplicateDetector().check(a, [b])
     assert result.is_duplicate is True
     assert result.existing_memory_id == b.memory_id
@@ -61,19 +63,23 @@ def test_different_memories_not_duplicates():
 
 
 def test_similar_text_different_category_not_duplicate():
-    a, b = _memories([
-        ("User works with Python for backend services", "skill"),
-        ("User works with Python for backend services now", "fact"),
-    ])
+    a, b = _memories(
+        [
+            ("User works with Python for backend services", "skill"),
+            ("User works with Python for backend services now", "fact"),
+        ]
+    )
     result = DuplicateDetector().check(a, [b])
     assert result.is_duplicate is False
 
 
 def test_conflicting_memories_not_duplicates():
-    a, b = _memories([
-        ("I like Python", "preference"),
-        ("I don't like Python anymore", "preference"),
-    ])
+    a, b = _memories(
+        [
+            ("I like Python", "preference"),
+            ("I don't like Python anymore", "preference"),
+        ]
+    )
     result = DuplicateDetector().check(a, [b])
     assert result.is_duplicate is False
 
@@ -93,10 +99,12 @@ def test_semantic_duplicate_via_searcher():
 
 
 def test_semantic_layer_without_searcher_gives_no_evidence():
-    a, b = _memories([
-        ("User prefers espresso in the morning", "preference"),
-        ("User enjoys coffee drinks at breakfast", "preference"),
-    ])
+    a, b = _memories(
+        [
+            ("User prefers espresso in the morning", "preference"),
+            ("User enjoys coffee drinks at breakfast", "preference"),
+        ]
+    )
     result = DuplicateDetector().check(a, [b])
     assert result.is_duplicate is False
 

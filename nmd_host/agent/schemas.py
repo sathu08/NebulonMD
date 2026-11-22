@@ -24,9 +24,7 @@ class AgentToolCall(BaseModel):
     """A structured tool invocation produced by the model."""
 
     tool: str = Field(description="Name of the tool to invoke")
-    arguments: dict = Field(
-        default_factory=dict, description="Tool-specific arguments"
-    )
+    arguments: dict = Field(default_factory=dict, description="Tool-specific arguments")
 
 
 class AgentChatRequest(BaseModel):
@@ -40,9 +38,7 @@ class AgentChatRequest(BaseModel):
     """
 
     text: str = Field(min_length=1, max_length=100_000)
-    messages: List[AgentMessage] = Field(
-        default_factory=list, description="Prior transcript (optional)"
-    )
+    messages: List[AgentMessage] = Field(default_factory=list, description="Prior transcript (optional)")
     session_id: Optional[str] = None
     conversation_id: Optional[str] = None
     raw: bool = Field(

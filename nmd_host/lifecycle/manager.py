@@ -111,9 +111,7 @@ class MemoryLifecycleManager:
         max_items: int = 10,
         max_characters: int = 6000,
     ) -> str:
-        return self.context_builder.build(
-            memories, max_items=max_items, max_characters=max_characters
-        )
+        return self.context_builder.build(memories, max_items=max_items, max_characters=max_characters)
 
     # ------------------------------------------------------------------ #
     # Step 2 integration                                                 #
@@ -151,10 +149,7 @@ class MemoryLifecycleManager:
                 action="DUPLICATE",
                 memory=memory,
                 existing_memory=existing,
-                reason=(
-                    f"duplicate of {duplicate.existing_memory_id} "
-                    f"(similarity {duplicate.similarity:.2f})"
-                ),
+                reason=(f"duplicate of {duplicate.existing_memory_id} (similarity {duplicate.similarity:.2f})"),
             )
         superseded = self._find_superseded(memory, candidates=candidates, user_id=user_id)
         if superseded:
@@ -224,10 +219,7 @@ class MemoryLifecycleManager:
             if existing.status is MemoryStatus.ARCHIVED:
                 continue
             old_slots = _memory_slots(existing)
-            if any(
-                key in old_slots and old_slots[key] != value
-                for key, value in new_slots.items()
-            ):
+            if any(key in old_slots and old_slots[key] != value for key, value in new_slots.items()):
                 superseded.append(existing)
         return superseded
 
@@ -235,9 +227,7 @@ class MemoryLifecycleManager:
     # Internals                                                          #
     # ------------------------------------------------------------------ #
 
-    def _find_existing(
-        self, memory_id: Optional[str], candidates: Optional[List[Memory]]
-    ) -> Optional[Memory]:
+    def _find_existing(self, memory_id: Optional[str], candidates: Optional[List[Memory]]) -> Optional[Memory]:
         if not memory_id:
             return None
         if candidates:

@@ -70,9 +70,7 @@ def test_recall_trace_records_tool_and_memory_count():
         Memory(
             user_id="user_001",
             content=MemoryContent(text="My name is Sathya"),
-            classification=Classification(
-                memory_type=MemoryType.SEMANTIC, category="identity"
-            ),
+            classification=Classification(memory_type=MemoryType.SEMANTIC, category="identity"),
             importance=Importance(score=0.9, confidence=1.0),
             lifecycle=Lifecycle(retention_policy=RetentionPolicy.PERMANENT),
         )
@@ -84,9 +82,7 @@ def test_recall_trace_records_tool_and_memory_count():
         ]
     )
     tools = build_memory_toolkit(bundle.repository, bundle.manager, "user_001")
-    runtime = AgentRuntime(
-        llm, tools, AgentConfig(max_turns=3, router_enabled=False)
-    )
+    runtime = AgentRuntime(llm, tools, AgentConfig(max_turns=3, router_enabled=False))
     result = runtime.chat("Do you know my name?")
     assert result.trace.recall is not None
     assert result.trace.recall.query == "my name"
@@ -109,9 +105,7 @@ def test_trace_id_stable_when_passed_in():
 def app_with_llm(monkeypatch):
     fake = FakeLLM(["That is all I know."])
     monkeypatch.setenv("NMD_AGENT_ROUTER", "0")
-    monkeypatch.setattr(
-        "nmd_host.intelligence.providers.provider_from_env", lambda: fake
-    )
+    monkeypatch.setattr("nmd_host.intelligence.providers.provider_from_env", lambda: fake)
     monkeypatch.setattr(
         "nmd_host.intelligence.providers.provider_from_env_with_model",
         lambda *a, **k: fake,

@@ -24,28 +24,36 @@ def _memory(text, score=0.5, confidence=0.5, created=None, updated=None):
 
 
 def test_semantic_score_from_scorer():
-    ranker = MemoryRanker(RankingConfig(semantic_weight=1.0, importance_weight=0.0, confidence_weight=0.0, recency_weight=0.0))
+    ranker = MemoryRanker(
+        RankingConfig(semantic_weight=1.0, importance_weight=0.0, confidence_weight=0.0, recency_weight=0.0)
+    )
     assert ranker.score("python backend", _memory("User works with Python")) > ranker.score(
         "python backend", _memory("User likes hiking")
     )
 
 
 def test_importance_signal():
-    ranker = MemoryRanker(RankingConfig(semantic_weight=0.0, importance_weight=1.0, confidence_weight=0.0, recency_weight=0.0))
+    ranker = MemoryRanker(
+        RankingConfig(semantic_weight=0.0, importance_weight=1.0, confidence_weight=0.0, recency_weight=0.0)
+    )
     important = ranker.score("q", _memory("fact", score=0.95))
     trivial = ranker.score("q", _memory("fact", score=0.2))
     assert important > trivial
 
 
 def test_confidence_signal():
-    ranker = MemoryRanker(RankingConfig(semantic_weight=0.0, importance_weight=0.0, confidence_weight=1.0, recency_weight=0.0))
+    ranker = MemoryRanker(
+        RankingConfig(semantic_weight=0.0, importance_weight=0.0, confidence_weight=1.0, recency_weight=0.0)
+    )
     confident = ranker.score("q", _memory("fact", confidence=0.95))
     uncertain = ranker.score("q", _memory("fact", confidence=0.3))
     assert confident > uncertain
 
 
 def test_recency_signal_favours_fresh_memories():
-    ranker = MemoryRanker(RankingConfig(semantic_weight=0.0, importance_weight=0.0, confidence_weight=0.0, recency_weight=1.0))
+    ranker = MemoryRanker(
+        RankingConfig(semantic_weight=0.0, importance_weight=0.0, confidence_weight=0.0, recency_weight=1.0)
+    )
     now = datetime.now(timezone.utc)
     fresh = _memory("fact", updated=now - timedelta(hours=1))
     old = _memory("fact", updated=now - timedelta(days=400))
@@ -76,7 +84,9 @@ def test_combined_score_uses_all_weights():
 
 
 def test_rank_orders_best_first():
-    ranker = MemoryRanker(RankingConfig(semantic_weight=0.8, importance_weight=0.2, confidence_weight=0.0, recency_weight=0.0))
+    ranker = MemoryRanker(
+        RankingConfig(semantic_weight=0.8, importance_weight=0.2, confidence_weight=0.0, recency_weight=0.0)
+    )
     now = datetime.now(timezone.utc)
     low = _memory("User works with Python", score=0.3, updated=now)
     high = _memory("User works with Python", score=0.95, updated=now)
@@ -104,10 +114,14 @@ def test_recency_half_life_must_be_positive():
 
 
 def test_important_permanent_memory_survives_recency_decay():
-    ranker = MemoryRanker(RankingConfig(
-        semantic_weight=0.0, importance_weight=0.6,
-        confidence_weight=0.0, recency_weight=0.4,
-    ))
+    ranker = MemoryRanker(
+        RankingConfig(
+            semantic_weight=0.0,
+            importance_weight=0.6,
+            confidence_weight=0.0,
+            recency_weight=0.4,
+        )
+    )
     now = datetime.now(timezone.utc)
     important_old = _memory("User's name is Sathya", score=0.99, updated=now - timedelta(days=365))
     trivial_fresh = _memory("User mentioned the weather", score=0.3, updated=now - timedelta(minutes=1))

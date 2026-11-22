@@ -371,9 +371,7 @@ def test_llm_status_reports_configured_provider(monkeypatch):
         def complete(self, prompt, *, system=None, temperature=0.0):
             return LLMResponse(text="ok", provider="openai")
 
-    monkeypatch.setattr(
-        "nmd_host.intelligence.providers.provider_from_env", lambda: _Fake()
-    )
+    monkeypatch.setattr("nmd_host.intelligence.providers.provider_from_env", lambda: _Fake())
     with TestClient(_app()) as client:
         resp = client.get("/api/NebulonMind/llm/status")
     data = resp.json()["data"]
@@ -386,9 +384,7 @@ def test_agent_chat_returns_502_on_typed_llm_failure(monkeypatch):
         def complete(self, prompt, *, system=None, temperature=0.0):
             raise LLMTimeoutError("slow provider")
 
-    monkeypatch.setattr(
-        "nmd_host.intelligence.providers.provider_from_env", lambda: _BoomLLM()
-    )
+    monkeypatch.setattr("nmd_host.intelligence.providers.provider_from_env", lambda: _BoomLLM())
     monkeypatch.setattr(
         "nmd_host.intelligence.providers.provider_from_env_with_model",
         lambda *a, **k: _BoomLLM(),

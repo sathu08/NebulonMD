@@ -19,29 +19,22 @@ from .models import Memory
 class MemoryRepository(Protocol):
     """The only interface the AI layer talks to — never the stores directly."""
 
-    def create(self, memory: Memory) -> Memory:
-        ...
+    def create(self, memory: Memory) -> Memory: ...
 
-    def get(self, memory_id: str) -> Optional[Memory]:
-        ...
+    def get(self, memory_id: str) -> Optional[Memory]: ...
 
-    def update(self, memory_id: str, data: Dict[str, Any]) -> Memory:
-        ...
+    def update(self, memory_id: str, data: Dict[str, Any]) -> Memory: ...
 
-    def delete(self, memory_id: str) -> bool:
-        ...
+    def delete(self, memory_id: str) -> bool: ...
 
     def list_all(self, user_id: Optional[str] = None) -> List[Memory]:
         """Enumerate memories (used by lifecycle cleanup/consolidation)."""
 
-    def search(self, query: str, top_k: int = 5) -> List[Memory]:
-        ...
+    def search(self, query: str, top_k: int = 5) -> List[Memory]: ...
 
-    def relate(self, memory_id: str, entity: str) -> None:
-        ...
+    def relate(self, memory_id: str, entity: str) -> None: ...
 
-    def close(self) -> None:
-        ...
+    def close(self) -> None: ...
 
 
 def _tokens(*texts: Optional[str]) -> Set[str]:
@@ -109,11 +102,14 @@ class InMemoryRepository:
         scored: List[tuple] = []
         for memory in self._memories.values():
             text = " ".join(
-                filter(None, [
-                    memory.content.text,
-                    memory.content.summary,
-                    " ".join(memory.entities),
-                ])
+                filter(
+                    None,
+                    [
+                        memory.content.text,
+                        memory.content.summary,
+                        " ".join(memory.entities),
+                    ],
+                )
             )
             overlap = len(q_tokens & _tokens(text))
             if overlap:

@@ -4,7 +4,7 @@ Every test uses a unique user id so segments never collide on the shared
 server.
 """
 
-from nmd_host.core.models import Memory, Relationship
+from nmd_host.core.models import Relationship
 from nmd_host.stores import GraphStore, TruthStore, VectorStore
 from conftest import make_memory
 

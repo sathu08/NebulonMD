@@ -108,11 +108,14 @@ def test_list_active_returns_only_live_sessions():
 def test_append_messages_updates_transcript():
     manager = AgentSessionManager()
     session = manager.create("user_001")
-    assert manager.append_messages(
-        "user_001",
-        session.session_id,
-        [AgentMessage(role="user", content="hi"), AgentMessage(role="assistant", content="yo")],
-    ) is True
+    assert (
+        manager.append_messages(
+            "user_001",
+            session.session_id,
+            [AgentMessage(role="user", content="hi"), AgentMessage(role="assistant", content="yo")],
+        )
+        is True
+    )
     fetched = manager.get("user_001", session.session_id)
     assert fetched is not None
     assert len(fetched.transcript) == 2
@@ -188,9 +191,7 @@ def test_list_sessions_endpoint_isolates_users():
 def test_session_404_for_other_user():
     app, _ = _app()
     with TestClient(app) as client:
-        created = client.post(
-            "/api/NebulonMind/agent/session", params={"user_id": "user_001"}
-        ).json()["data"]
+        created = client.post("/api/NebulonMind/agent/session", params={"user_id": "user_001"}).json()["data"]
         resp = client.get(
             f"/api/NebulonMind/agent/session/{created['session_id']}",
             params={"user_id": "user_002"},
@@ -225,20 +226,16 @@ class _ScriptedLLM:
 
 
 def test_chat_with_session_persists_transcript_and_continues(monkeypatch):
-    fake = _ScriptedLLM(
-        ["First turn answer.", "Second turn answer."]
-    )
-    monkeypatch.setattr(
-        "nmd_host.intelligence.providers.provider_from_env", lambda: fake
-    )
+    fake = _ScriptedLLM(["First turn answer.", "Second turn answer."])
+    monkeypatch.setattr("nmd_host.intelligence.providers.provider_from_env", lambda: fake)
     monkeypatch.setattr(
         "nmd_host.intelligence.providers.provider_from_env_with_model",
         lambda *a, **k: fake,
     )
     with TestClient(_app()[0]) as client:
-        session_id = client.post(
-            "/api/NebulonMind/agent/session", params={"user_id": "user_001"}
-        ).json()["data"]["session_id"]
+        session_id = client.post("/api/NebulonMind/agent/session", params={"user_id": "user_001"}).json()["data"][
+            "session_id"
+        ]
 
         first = client.post(
             "/api/NebulonMind/agent/chat",
@@ -270,9 +267,7 @@ def test_chat_with_session_persists_transcript_and_continues(monkeypatch):
 
 def test_chat_with_unknown_session_is_stateless(monkeypatch):
     fake = _ScriptedLLM(["lonely answer."])
-    monkeypatch.setattr(
-        "nmd_host.intelligence.providers.provider_from_env", lambda: fake
-    )
+    monkeypatch.setattr("nmd_host.intelligence.providers.provider_from_env", lambda: fake)
     monkeypatch.setattr(
         "nmd_host.intelligence.providers.provider_from_env_with_model",
         lambda *a, **k: fake,
@@ -315,9 +310,7 @@ def test_durable_session_rehydrates_after_restart():
     assert [m.content for m in got.transcript] == ["hello", "hi there!"]
 
     # durable appends keep persisting across further restarts
-    restarted.append_messages(
-        "user_001", session_id, [AgentMessage(role="user", content="next")]
-    )
+    restarted.append_messages("user_001", session_id, [AgentMessage(role="user", content="next")])
     again = AgentSessionManager(store=store).get("user_001", session_id)
     assert [m.content for m in again.transcript] == ["hello", "hi there!", "next"]
 

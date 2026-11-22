@@ -8,7 +8,6 @@ A fake ``LLMProvider`` drives the loop over an in-memory repository.
 
 from __future__ import annotations
 
-import pytest
 
 from nmd_host.agent import (
     AgentConfig,
@@ -25,7 +24,6 @@ from nmd_host.agent.prompt import (
     RECALL_TOOL_POLICY,
     REMEMBER_TOOL_POLICY,
     RESPONSE_POLICY,
-    SESSION_BEHAVIOR_POLICY,
     TERMINATION_BEHAVIOR,
     TOOL_CALL_PROTOCOL,
     TOOL_FAILURE_BEHAVIOR,
@@ -110,17 +108,13 @@ def test_default_prompt_defines_termination_and_failure_behavior():
 
 
 def test_build_system_prompt_includes_tool_list():
-    result = build_system_prompt(
-        {"remember": "persist a fact", "recall": "find memories"}
-    )
+    result = build_system_prompt({"remember": "persist a fact", "recall": "find memories"})
     assert "remember: persist a fact" in result
     assert "recall: find memories" in result
 
 
 def test_build_system_prompt_respects_override():
-    result = build_system_prompt(
-        {"recall": "find memories"}, override="CUSTOM PROMPT"
-    )
+    result = build_system_prompt({"recall": "find memories"}, override="CUSTOM PROMPT")
     assert result.startswith("CUSTOM PROMPT")
     assert "default" not in result.lower()[:20]
     assert "recall: find memories" in result
@@ -209,9 +203,7 @@ def test_agent_handles_tool_failure():
         def run(self, arguments):
             raise RuntimeError("boom")
 
-    llm = _CaptureLLM(
-        ['{"tool": "remember", "arguments": {}}', "recovered"]
-    )
+    llm = _CaptureLLM(['{"tool": "remember", "arguments": {}}', "recovered"])
     runtime = AgentRuntime(llm, [_BrokenTool()], AgentConfig(max_turns=2))
     result = runtime.chat("hi")
     assert result.tool_calls[0].ok is False
@@ -220,9 +212,7 @@ def test_agent_handles_tool_failure():
 
 
 def test_agent_stops_after_max_turns():
-    llm = _CaptureLLM(
-        ['{"tool": "recall", "arguments": {"query": "x"}}'] * 10
-    )
+    llm = _CaptureLLM(['{"tool": "recall", "arguments": {"query": "x"}}'] * 10)
     provider = InMemoryServiceProvider()
     provider.create_user("user_001")
     bundle = provider.bundle("user_001")

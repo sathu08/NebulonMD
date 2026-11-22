@@ -39,9 +39,7 @@ from nmd_host.utils.constants import (
 
 
 logger = logging.getLogger("nmd_host.cli.serve")
-HOST = os.environ.get(
-    "NMD_API_HOST", os.environ.get("NEBULONDMIND_API_HOST", API_HOST_DEFAULT)
-)
+HOST = os.environ.get("NMD_API_HOST", os.environ.get("NEBULONDMIND_API_HOST", API_HOST_DEFAULT))
 PORT = int(
     os.environ.get(
         "NMD_API_PORT",
@@ -49,9 +47,7 @@ PORT = int(
     )
 )
 GRACEFUL_SHUTDOWN_SECONDS = int(
-    os.environ.get(
-        "NMD_API_GRACEFUL_SHUTDOWN_SECONDS", str(GRACEFUL_SHUTDOWN_SECONDS_DEFAULT)
-    )
+    os.environ.get("NMD_API_GRACEFUL_SHUTDOWN_SECONDS", str(GRACEFUL_SHUTDOWN_SECONDS_DEFAULT))
 )
 
 

@@ -41,9 +41,7 @@ def test_memory_create_is_a_memory_with_unchanged_semantics():
 
 
 def test_memory_create_round_trips_like_core_memory():
-    memory = MemoryCreate.model_validate(
-        Memory(user_id="u", content={"text": "hello"}).model_dump()
-    )
+    memory = MemoryCreate.model_validate(Memory(user_id="u", content={"text": "hello"}).model_dump())
     assert memory.to_truth_doc()["content"]["text"] == "hello"
     assert memory.memory_id is None  # server assigns on store
 
@@ -118,8 +116,7 @@ def test_envelope_generic_shape():
     assert envelope.model_dump() == {
         "success": True,
         "message": "ok",
-        "data": {"service": "NebulonMind", "version": "", "provider": "",
-                 "backend": "up", "minds": 0},
+        "data": {"service": "NebulonMind", "version": "", "provider": "", "backend": "up", "minds": 0},
     }
 
 

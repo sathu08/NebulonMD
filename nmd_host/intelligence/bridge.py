@@ -21,8 +21,8 @@ from .extractor import MemoryExtractor
 from .schemas import Conversation, MemoryDecision
 
 
-
 StoreLike = Union["NebulonMind", InMemoryRepository]
+
 
 class MemoryIntelligence:
     """Facade: conversation -> decisions -> ``Memory`` objects -> store."""
@@ -71,9 +71,7 @@ class MemoryIntelligence:
             return store
         if hasattr(store, "store"):
             return NebulonMindRepository(store)
-        raise TypeError(
-            "store must be a MemoryRepository (has create) or a NebulonMind (has store)"
-        )
+        raise TypeError("store must be a MemoryRepository (has create) or a NebulonMind (has store)")
 
 
 __all__ = ["MemoryIntelligence"]
