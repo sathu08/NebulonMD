@@ -31,10 +31,21 @@ def client(provider):
         # create_user issues an entry token (multi-token); capture it so the
         # wrapper below can auto-attach Bearer auth (token enforcement on).
         tokens: dict = {}
+        admin = ""
         for name in ("user_001", "user_empty", "user_a", "user_b", "user_api"):
-            resp = test_client.post("/api/NebulonMind/user/create_user", json={"username": name})
+            if not admin:
+                # First registration is the bootstrap (open); it returns an
+                # entry token with admin scope, used below for the rest.
+                resp = test_client.post("/api/NebulonMind/user/create_user", json={"username": name})
+            else:
+                resp = test_client.post(
+                    "/api/NebulonMind/user/create_user", json={"username": name},
+                    headers={"Authorization": f"Bearer {admin}"},
+                )
             try:
                 tokens[name] = resp.json().get("data", {}).get("token", "")
+                if not admin and tokens[name]:
+                    admin = tokens[name]
             except Exception:
                 tokens[name] = ""
         test_client._test_tokens = tokens  # type: ignore[attr-defined]
@@ -611,6 +622,7 @@ def test_unhandled_errors_become_generic_500():
 
     provider = InMemoryServiceProvider()
     provider.create_user("user_001")
+    token, _ = provider.registry().issue_token("user_001", name="test")
     bundle = provider.bundle("user_001")
     broken = _BrokenRepository()
     provider._bundles["user_001"] = ServiceBundle(
@@ -622,7 +634,11 @@ def test_unhandled_errors_become_generic_500():
     # raise_server_exceptions=False: we are testing the error *envelope*
     # returned for an unhandled error, not the re-raised exception.
     with TestClient(app, raise_server_exceptions=False) as client:
-        resp = client.get(f"{MEMORY_URL}/mem_any", params={"user_id": "user_001"})
+        resp = client.get(
+            f"{MEMORY_URL}/mem_any",
+            params={"user_id": "user_001"},
+            headers={"Authorization": f"Bearer {token}"},
+        )
     assert resp.status_code == 500
     body = resp.json()
     assert body["success"] is False

@@ -125,29 +125,36 @@ def monitor_app(monkeypatch):
     monkeypatch.setattr("nmd_host.intelligence.providers.provider_from_env_with_model", lambda model=None: fake)
     provider = InMemoryServiceProvider()
     provider.create_user("user_001")
-    return create_app(provider=provider, config=ServiceConfig())
+    token, _ = provider.registry().issue_token("user_001", name="test")
+    app = create_app(provider=provider, config=ServiceConfig())
+    app.state._test_token = token
+    return app
+
+
+def _h(app):
+    return {"Authorization": f"Bearer {app.state._test_token}"}
 
 
 def test_monitor_routes_capture_chat_and_list(monitor_app):
     with TestClient(monitor_app) as client:
-        chat = client.post("/api/NebulonMind/agent/chat", json={"text": "my name?"}, params={"user_id": "user_001"})
+        chat = client.post("/api/NebulonMind/agent/chat", json={"text": "my name?"}, params={"user_id": "user_001"}, headers=_h(monitor_app))
         assert chat.status_code == 200
-        traces = client.get("/api/NebulonMind/monitor/traces", params={"user_id": "user_001"})
+        traces = client.get("/api/NebulonMind/monitor/traces", params={"user_id": "user_001"}, headers=_h(monitor_app))
         assert traces.status_code == 200
         body = traces.json()
         assert body["success"] is True
         assert len(body["data"]["traces"]) == 1
         trace_id = body["data"]["traces"][0]["trace_id"]
-        detail = client.get(f"/api/NebulonMind/monitor/trace/{trace_id}", params={"user_id": "user_001"})
+        detail = client.get(f"/api/NebulonMind/monitor/trace/{trace_id}", params={"user_id": "user_001"}, headers=_h(monitor_app))
         assert detail.status_code == 200
-        stats = client.get("/api/NebulonMind/monitor/stats", params={"user_id": "user_001"})
+        stats = client.get("/api/NebulonMind/monitor/stats", params={"user_id": "user_001"}, headers=_h(monitor_app))
         assert stats.status_code == 200
         assert stats.json()["data"]["stats"]["traces"] == 1
 
 
 def test_monitor_trace_404_and_bad_user(monitor_app):
     with TestClient(monitor_app) as client:
-        missing = client.get("/api/NebulonMind/monitor/trace/nope", params={"user_id": "user_001"})
+        missing = client.get("/api/NebulonMind/monitor/trace/nope", params={"user_id": "user_001"}, headers=_h(monitor_app))
         assert missing.status_code == 404
         bad = client.get("/api/NebulonMind/monitor/traces", params={"user_id": "/bad"})
         assert bad.status_code == 400
@@ -165,7 +172,8 @@ def test_agent_chat_without_monitor_config_still_works(monkeypatch):
     monkeypatch.setenv("NMD_MONITOR_ENABLED", "false")
     provider = InMemoryServiceProvider()
     provider.create_user("user_001")
+    token, _ = provider.registry().issue_token("user_001", name="test")
     app = create_app(provider=provider, config=ServiceConfig())
     with TestClient(app) as client:
-        resp = client.post("/api/NebulonMind/agent/chat", json={"text": "hi"}, params={"user_id": "user_001"})
+        resp = client.post("/api/NebulonMind/agent/chat", json={"text": "hi"}, params={"user_id": "user_001"}, headers={"Authorization": f"Bearer {token}"})
         assert resp.status_code == 200

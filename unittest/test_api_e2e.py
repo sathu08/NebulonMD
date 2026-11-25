@@ -45,13 +45,26 @@ def api_context(api_client):
 @pytest.fixture
 def unique_user(api_context):
     """A registered username, minted through the public /user/create_user API."""
-    client, _ = api_context
+    client, provider = api_context
     name = "user_" + uuid.uuid4().hex[:12]
     resp = client.post(
         "/api/NebulonMind/user/create_user",
         json={"username": name},
         headers=_global_headers(),
     )
+    if resp.status_code in (401, 403):
+        # M-01: users already exist (live DB keeps state across runs), so
+        # mint an admin token directly for setup, then register via the API.
+        admin_name = "e2e_admin_" + uuid.uuid4().hex[:8]
+        provider.create_user(admin_name)
+        admin_tok, _ = provider.registry().issue_token(
+            admin_name, name="setup", scopes=["admin:tokens"]
+        )
+        resp = client.post(
+            "/api/NebulonMind/user/create_user",
+            json={"username": name},
+            headers={"Authorization": f"Bearer {admin_tok}"},
+        )
     assert resp.status_code == 201, resp.text
     assert resp.json()["data"]["created"] is True
     try:
@@ -114,9 +127,18 @@ def test_e2e_unregistered_username_rejected(api_context):
 
 
 def test_e2e_create_user_idempotent(api_context):
-    client, _ = api_context
+    client, provider = api_context
     name = "user_" + uuid.uuid4().hex[:12]
     first = client.post("/api/NebulonMind/user/create_user", json={"username": name}, headers=_global_headers())
+    if first.status_code in (401, 403):
+        # M-01: live DB already has users — register with a setup admin token.
+        admin_name = "e2e_admin_" + uuid.uuid4().hex[:8]
+        provider.create_user(admin_name)
+        admin_tok, _ = provider.registry().issue_token(admin_name, name="setup", scopes=["admin:tokens"])
+        first = client.post(
+            "/api/NebulonMind/user/create_user", json={"username": name},
+            headers={"Authorization": f"Bearer {admin_tok}"},
+        )
     assert first.status_code == 201
     assert first.json()["data"]["created"] is True
     user_id = first.json()["data"]["user_id"]
@@ -124,7 +146,9 @@ def test_e2e_create_user_idempotent(api_context):
         _TOKENS[name] = first.json()["data"].get("token", "") or ""
     except Exception:
         pass
-    second = client.post("/api/NebulonMind/user/create_user", json={"username": name}, headers=_global_headers())
+    # M-01: re-registration also needs an admin token once users exist.
+    admin_h = {"Authorization": f"Bearer {_TOKENS[name]}"} if _TOKENS.get(name) else _global_headers()
+    second = client.post("/api/NebulonMind/user/create_user", json={"username": name}, headers=admin_h)
     assert second.status_code == 201
     assert second.json()["data"]["created"] is False
     assert second.json()["data"]["user_id"] == user_id

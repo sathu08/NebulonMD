@@ -38,12 +38,17 @@ def _config(**overrides) -> ServiceConfig:
 
 @pytest.fixture
 def client():
-    # No auto-created user anymore: register the fallback username directly
-    # (no API token issued -> open mode, same as the old lifespan seeding).
+    # No auto-created user anymore: register the fallback username directly.
+    # M-05: registration sets auth-required, so the fixture also mints a
+    # token and rides it as the default header (per-request headers can
+    # still override it, e.g. wrong-token / empty cases below).
     provider = InMemoryServiceProvider()
     app = create_app(provider=provider, config=_config())
     with TestClient(app) as test_client:
         provider.create_user("nmd_user_01")
+        token, _ = provider.registry().issue_token("nmd_user_01", name="test")
+        test_client.headers.update({"Authorization": f"Bearer {token}"})
+        test_client._test_token = token  # type: ignore[attr-defined]
         yield test_client
 
 
@@ -156,11 +161,12 @@ def test_top_k_bounded_by_config(client):
 def test_rate_limit_429_after_budget_exhausted():
     provider = InMemoryServiceProvider()
     provider.create_user("nmd_user_01")  # no auto-created user anymore
+    token, _ = provider.registry().issue_token("nmd_user_01", name="test")
     app = create_app(
         provider=provider,
         config=_config(rate_limit_per_minute=5),
     )
-    with TestClient(app) as client:
+    with TestClient(app, headers={"Authorization": f"Bearer {token}"}) as client:
         statuses = []
         for _ in range(6):
             resp = client.get(SEARCH_URL, params={"query": "hi"})
@@ -174,8 +180,9 @@ def test_rate_limit_429_after_budget_exhausted():
 def test_rate_limiter_disabled_by_default():
     provider = InMemoryServiceProvider()
     provider.create_user("nmd_user_01")  # no auto-created user anymore
+    token, _ = provider.registry().issue_token("nmd_user_01", name="test")
     app = create_app(provider=provider, config=_config())
-    with TestClient(app) as client:
+    with TestClient(app, headers={"Authorization": f"Bearer {token}"}) as client:
         for _ in range(12):
             assert client.get(SEARCH_URL, params={"query": "hi"}).status_code == 200
 
@@ -235,8 +242,10 @@ def test_auth_accepts_x_api_key_header(authed_client):
 
 
 def test_auth_open_when_user_has_no_tokens(client):
-    # nmd_user_01 was registered directly (no tokens issued) -> open.
-    assert client.get(SEARCH_URL, params={"query": "hi"}).status_code == 200
+    # M-05: registration sets auth-required, so even a tokenless account
+    # demands a token (revoking the last token can never reopen it).
+    # Bypass the fixture's default header to simulate "no token presented".
+    assert client.get(SEARCH_URL, params={"query": "hi"}, headers={"Authorization": ""}).status_code == 401
 
 
 def test_auth_cross_user_forbidden(authed_client):

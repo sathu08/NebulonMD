@@ -31,10 +31,52 @@ from conftest import make_memory
 API = "/api/NebulonMind"
 
 
-def _register(provider, *usernames: str) -> None:
-    """Explicit registration: every ``user_id`` is now a registered username."""
+def _register(provider, *usernames: str) -> dict:
+    """Explicit registration: every ``user_id`` is now a registered username.
+
+    Returns {username: fresh-token} for attaching to test requests
+    (M-05: registered accounts always require a token).
+    """
+    tokens: dict = {}
     for name in usernames:
         provider.create_user(name)
+        try:
+            tok, _ = provider.registry().issue_token(name, name="t")
+        except Exception:
+            tok = ""
+        tokens[name] = tok
+    return tokens
+
+
+def _client_for(app, tokens: dict, **kwargs):
+    """TestClient that auto-attaches each request's user token (M-05)."""
+    from fastapi.testclient import TestClient as _TC
+
+    client = _TC(app, **kwargs)
+
+    def _user_of(args, kwargs):
+        params = kwargs.get("params") or {}
+        if isinstance(params, dict) and params.get("user_id"):
+            return str(params["user_id"])
+        payload = kwargs.get("json") or {}
+        if isinstance(payload, dict) and payload.get("user_id"):
+            return str(payload["user_id"])
+        return ""
+
+    def _wrap(orig):
+        def _call(*args, **kwargs):
+            headers = dict(kwargs.get("headers") or {})
+            user_id = _user_of(args, kwargs)
+            if "authorization" not in {k.lower() for k in headers} and tokens.get(user_id):
+                headers["Authorization"] = f"Bearer {tokens[user_id]}"
+            kwargs["headers"] = headers
+            return orig(*args, **kwargs)
+
+        return _call
+
+    for _method in ("get", "post", "put", "delete"):
+        setattr(client, _method, _wrap(getattr(client, _method)))
+    return client
 
 
 # ---------------------------------------------------------------------- #
@@ -364,13 +406,12 @@ def test_rejected_backend_verify_does_not_crash_health():
 def test_repository_exception_returns_500_envelope_without_leak():
     provider = InMemoryServiceProvider()
     app = create_app(provider=provider)
-    _register(provider, "user_001")
-
+    toks = _register(provider, "user_001")
     def boom(memory):
         raise RuntimeError("boom: my-secret-psk")
 
     provider.bundle("user_001").repository.create = boom
-    with TestClient(app, raise_server_exceptions=False) as client:
+    with _client_for(app, toks, raise_server_exceptions=False) as client:
         body = client.post(
             f"{API}/memory",
             json={"user_id": "user_001", "content": {"text": "x"}},
@@ -384,13 +425,12 @@ def test_repository_exception_returns_500_envelope_without_leak():
 def test_lifecycle_exception_on_search_returns_500_envelope():
     provider = InMemoryServiceProvider()
     app = create_app(provider=provider)
-    _register(provider, "user_001")
-
+    toks = _register(provider, "user_001")
     def boom(query, top_k=5, user_id=None):
         raise RuntimeError("retriever exploded")
 
     provider.bundle("user_001").manager.retrieve = boom
-    with TestClient(app, raise_server_exceptions=False) as client:
+    with _client_for(app, toks, raise_server_exceptions=False) as client:
         resp = client.get(f"{API}/search", params={"query": "x", "user_id": "user_001"})
     body = resp.json()
     assert resp.status_code == 500
@@ -402,8 +442,8 @@ def test_malformed_backend_search_response_returns_controlled_500():
     backend = _FakeBackend()
     client = _FakeClient(backend)
     provider = DefaultServiceProvider(client)
-    _register(provider, "user_001")
-    with TestClient(create_app(provider=provider), raise_server_exceptions=False) as c:
+    toks = _register(provider, "user_001")
+    with _client_for(create_app(provider=provider), toks, raise_server_exceptions=False) as c:
         c.post(f"{API}/memory", json={"user_id": "user_001", "content": {"text": "hello world"}})
         backend.search_segment = lambda *a, **k: {"success": True, "data": 42}
         resp = c.get(f"{API}/search", params={"query": "hello", "user_id": "user_001"})
@@ -419,7 +459,7 @@ def test_malformed_backend_search_response_returns_controlled_500():
 def test_database_provider_caches_one_bundle_per_user():
     backend = _FakeBackend()
     provider = DefaultServiceProvider(_FakeClient(backend))
-    _register(provider, "user_cache")
+    toks = _register(provider, "user_cache")
     first = provider.bundle("user_cache")
     for _ in range(5):
         assert provider.bundle("user_cache") is first
@@ -429,7 +469,7 @@ def test_database_provider_caches_one_bundle_per_user():
 
 def test_in_memory_provider_isolates_users_and_caches_bundles():
     provider = InMemoryServiceProvider()
-    _register(provider, "user_a", "user_b")
+    toks = _register(provider, "user_a", "user_b")
     a = provider.bundle("user_a")
     b = provider.bundle("user_b")
     assert a is provider.bundle("user_a")
@@ -442,7 +482,7 @@ def test_in_memory_provider_isolates_users_and_caches_bundles():
 
 def test_shutdown_closes_all_cached_resources():
     provider = InMemoryServiceProvider()
-    _register(provider, "user_a", "user_b")
+    toks = _register(provider, "user_a", "user_b")
     bundle_a = provider.bundle("user_a")
     bundle_a.repository.create(make_memory("data", user_id="user_a"))
     provider.bundle("user_b")
@@ -461,7 +501,7 @@ def test_shutdown_closes_all_cached_resources():
 
 def test_concurrent_requests_share_one_bundle_and_keep_state():
     provider = InMemoryServiceProvider()
-    _register(provider, "user_conc")
+    toks = _register(provider, "user_conc")
     bundle = provider.bundle("user_conc")
     app = create_app(provider=provider)
     errors: list = []
@@ -470,7 +510,7 @@ def test_concurrent_requests_share_one_bundle_and_keep_state():
     # independently, which would clear the shared bundle cache. Plain clients
     # exercise request handling only, like multiple connections to one app.
     def worker(offset: int):
-        client = TestClient(app, raise_server_exceptions=False)
+        client = _client_for(app, toks, raise_server_exceptions=False)
         for i in range(4):
             text = f"concurrent memory {offset}-{i} about stars"
             resp = client.post(
@@ -501,10 +541,9 @@ def test_concurrent_requests_keep_users_isolated():
     leaked: list = []
 
     users = [f"user_iso_{i}" for i in range(8)]
-    _register(provider, *users)
-
+    toks = _register(provider, *users)
     def worker(user_id: str):
-        client = TestClient(app, raise_server_exceptions=False)
+        client = _client_for(app, toks, raise_server_exceptions=False)
         resp = client.post(
             f"{API}/memory",
             params={"user_id": user_id},
@@ -536,8 +575,8 @@ def test_concurrent_requests_keep_users_isolated():
 def test_repeated_store_same_memory_id_converges():
     provider = InMemoryServiceProvider()
     app = create_app(provider=provider)
-    _register(provider, "user_idem")
-    with TestClient(app, raise_server_exceptions=False) as client:
+    toks = _register(provider, "user_idem")
+    with _client_for(app, toks, raise_server_exceptions=False) as client:
         payload = {
             "user_id": "user_idem",
             "memory_id": "mem_idem",
@@ -554,8 +593,8 @@ def test_repeated_store_same_memory_id_converges():
 def test_repeated_update_converges_to_last_value():
     provider = InMemoryServiceProvider()
     app = create_app(provider=provider)
-    _register(provider, "user_idem")
-    with TestClient(app, raise_server_exceptions=False) as client:
+    toks = _register(provider, "user_idem")
+    with _client_for(app, toks, raise_server_exceptions=False) as client:
         client.post(
             f"{API}/memory",
             params={"user_id": "user_idem"},
@@ -572,8 +611,8 @@ def test_repeated_update_converges_to_last_value():
 def test_repeated_delete_first_succeeds_then_404_envelope():
     provider = InMemoryServiceProvider()
     app = create_app(provider=provider)
-    _register(provider, "user_idem")
-    with TestClient(app, raise_server_exceptions=False) as client:
+    toks = _register(provider, "user_idem")
+    with _client_for(app, toks, raise_server_exceptions=False) as client:
         client.post(
             f"{API}/memory",
             params={"user_id": "user_idem"},
@@ -592,8 +631,8 @@ def test_repeated_delete_first_succeeds_then_404_envelope():
 def test_store_then_search_then_delete_then_not_found_is_stable():
     provider = InMemoryServiceProvider()
     app = create_app(provider=provider)
-    _register(provider, "user_idem")
-    with TestClient(app, raise_server_exceptions=False) as client:
+    toks = _register(provider, "user_idem")
+    with _client_for(app, toks, raise_server_exceptions=False) as client:
         for _ in range(3):
             client.post(
                 f"{API}/memory",

@@ -15,7 +15,7 @@ import os
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse
 
-from ..helpers import SCOPE_ADMIN_TOKENS, require_service
+from ..helpers import SCOPE_ADMIN_TOKENS, require_service, validate_llm_base_url
 
 from ...core.config import (
     NebulonDBConfig,
@@ -136,8 +136,12 @@ async def update_config(request: Request, payload: dict) -> dict:
     {key: value}}}``). Only allow-listed environment variables are written
     (canonical short names — legacy ``NEBULONDB_API_*`` /
     ``NEBULONDMIND_API_*`` values are still *read* as fallback) and values
-    are coerced to strings. A service restart is required for the
-    running process to pick up the new values.
+    are coerced to strings. M-03: the backend host/port/scheme are
+    read-only at runtime (set them via the environment, not this route).
+    M-04: the LLM base URL is validated (https anywhere, plain http
+    loopback-only, never with embedded credentials); the API key is
+    write-only and never returned by any GET route. A service restart is
+    required for the running process to pick up the new values.
     """
     require_service(request, SCOPE_ADMIN_TOKENS)
     config = payload.get("config")
@@ -165,17 +169,14 @@ async def update_config(request: Request, payload: dict) -> dict:
                 "backend_retries": "NMD_API_BACKEND_RETRIES",
                 "allow_plaintext_http": "NMD_API_ALLOW_PLAINTEXT_HTTP",
             },
-            "backend": {
-                "host": "NDB_API_HOST",
-                "port": "NDB_API_PORT",
-                "scheme": "NDB_API_SCHEME",
-            },
             "llm": {
                 "provider": "NMD_LLM_PROVIDER",
                 "model": "NMD_LLM_MODEL",
                 "api_key": "NMD_LLM_API_KEY",
                 "base_url": "NMD_LLM_BASE_URL",
             },
+            # M-03: no "backend" section — host/port/scheme are read-only
+            # at runtime. Unknown sections/keys are rejected below.
         }
         return mapping.get(section, {}).get(key)
 
@@ -194,10 +195,21 @@ async def update_config(request: Request, payload: dict) -> dict:
         for key, value in values.items():
             env_var = resolve_env(str(section), str(key))
             if env_var is None:
+                if str(section) == "backend":
+                    raise HTTPException(
+                        status_code=403,
+                        detail=f"Backend '{section}.{key}' is read-only at runtime — "
+                        "set it via the NDB_API_* environment, not the API.",
+                    )
                 raise HTTPException(
                     status_code=400,
                     detail=f"Unknown config key '{section}.{key}'",
                 )
+            if env_var == "NMD_LLM_BASE_URL":
+                try:
+                    value = validate_llm_base_url(value)
+                except ValueError as exc:
+                    raise HTTPException(status_code=400, detail=str(exc)) from exc
             line = f"{env_var}={value}"
             if env_var in env_index:
                 env_lines[env_index[env_var]] = line

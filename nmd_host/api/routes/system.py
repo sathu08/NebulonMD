@@ -3,8 +3,10 @@
 Currently one route: NebulonDB connection issuance for first-party agent
 runtimes (NebulonAK TaskStore). This is the ONLY route that returns backend
 credentials, so it requires a per-user token with the ``admin:db`` scope
-(full-access entry tokens qualify; least-privilege worker tokens do not).
-Issuance is audit-logged with the calling token id (never the secret).
+granted explicitly (full-access entry tokens do NOT qualify;
+least-privilege worker tokens do not). AK must use a dedicated token
+carrying ``admin:db``. Issuance is audit-logged with the calling token
+id (never the secret).
 
 Credentials are read fresh from :class:`NebulonDBConfig` on every call, so a
 Mind restart after rotating ``NEBULONDB_USERNAME``/``NEBULONDB_PASSWORD`` is
@@ -40,8 +42,9 @@ def _refuse(status_code: int, message: str) -> JSONResponse:
     summary="Issue NebulonDB connection credentials",
     description=(
         "Returns the NebulonDB REST base URL, username and password for "
-        "first-party agent runtimes. Requires a per-user token with the "
-        "``admin:db`` scope (or a full-access token); refuses otherwise, or "
+        "first-party agent runtimes. Requires a per-user token with an "
+        "explicitly granted ``admin:db`` scope (full-access tokens are "
+        "refused); refuses otherwise, or "
         "when backend credentials are unconfigured. "
         "Issuance is audit-logged. Cache the result in memory only and "
         "re-resolve on a 401 from NebulonDB."
@@ -49,7 +52,10 @@ def _refuse(status_code: int, message: str) -> JSONResponse:
 )
 async def db_connection(request: Request) -> dict:
     """Issue the backend connection triple (base_url/username/password)."""
-    info = require_service(request, SCOPE_ADMIN_DB)
+    # M-02: only an explicitly granted admin:db scope qualifies — a
+    # full-access (empty-scope) token is rejected even though it would
+    # otherwise pass. AK must use a dedicated token with admin:db.
+    info = require_service(request, SCOPE_ADMIN_DB, explicit_scope=True)
     try:
         db = NebulonDBConfig.from_env()
     except Exception as exc:

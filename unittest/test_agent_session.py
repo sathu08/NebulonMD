@@ -131,7 +131,16 @@ def _app():
     provider = InMemoryServiceProvider()
     for name in ("user_001", "user_002"):
         provider.create_user(name)
-    return create_app(provider=provider, config=ServiceConfig()), provider
+    app = create_app(provider=provider, config=ServiceConfig())
+    app.state._test_tokens = {
+        name: provider.registry().issue_token(name, name="t")[0]
+        for name in ("user_001", "user_002")
+    }
+    return app, provider
+
+
+def _h(app, username):
+    return {"Authorization": f"Bearer {app.state._test_tokens[username]}"}
 
 
 def _resolved(app, username):
@@ -144,7 +153,7 @@ def test_create_get_delete_session_endpoints():
         resp = client.post(
             "/api/NebulonMind/agent/session",
             json={"metadata": {"app": "cli"}},
-            params={"user_id": "user_001"},
+            params={"user_id": "user_001"}, headers=_h(app, "user_001"),
         )
         assert resp.status_code == 201
         body = resp.json()
@@ -156,21 +165,21 @@ def test_create_get_delete_session_endpoints():
 
         got = client.get(
             f"/api/NebulonMind/agent/session/{session_id}",
-            params={"user_id": "user_001"},
+            params={"user_id": "user_001"}, headers=_h(app, "user_001"),
         )
         assert got.status_code == 200
         assert got.json()["data"]["session_id"] == session_id
 
         deleted = client.delete(
             f"/api/NebulonMind/agent/session/{session_id}",
-            params={"user_id": "user_001"},
+            params={"user_id": "user_001"}, headers=_h(app, "user_001"),
         )
         assert deleted.status_code == 200
         assert deleted.json()["data"]["memory_id"] == session_id
 
         gone = client.get(
             f"/api/NebulonMind/agent/session/{session_id}",
-            params={"user_id": "user_001"},
+            params={"user_id": "user_001"}, headers=_h(app, "user_001"),
         )
         assert gone.status_code == 404
 
@@ -178,10 +187,10 @@ def test_create_get_delete_session_endpoints():
 def test_list_sessions_endpoint_isolates_users():
     app, _ = _app()
     with TestClient(app) as client:
-        client.post("/api/NebulonMind/agent/session", params={"user_id": "user_001"})
-        client.post("/api/NebulonMind/agent/session", params={"user_id": "user_001"})
-        client.post("/api/NebulonMind/agent/session", params={"user_id": "user_002"})
-        resp = client.get("/api/NebulonMind/agent/sessions", params={"user_id": "user_001"})
+        client.post("/api/NebulonMind/agent/session", params={"user_id": "user_001"}, headers=_h(app, "user_001"))
+        client.post("/api/NebulonMind/agent/session", params={"user_id": "user_001"}, headers=_h(app, "user_001"))
+        client.post("/api/NebulonMind/agent/session", params={"user_id": "user_002"}, headers=_h(app, "user_002"))
+        resp = client.get("/api/NebulonMind/agent/sessions", params={"user_id": "user_001"}, headers=_h(app, "user_001"))
         assert resp.status_code == 200
         sessions = resp.json()["data"]["sessions"]
         assert len(sessions) == 2
@@ -191,10 +200,10 @@ def test_list_sessions_endpoint_isolates_users():
 def test_session_404_for_other_user():
     app, _ = _app()
     with TestClient(app) as client:
-        created = client.post("/api/NebulonMind/agent/session", params={"user_id": "user_001"}).json()["data"]
+        created = client.post("/api/NebulonMind/agent/session", params={"user_id": "user_001"}, headers=_h(app, "user_001")).json()["data"]
         resp = client.get(
             f"/api/NebulonMind/agent/session/{created['session_id']}",
-            params={"user_id": "user_002"},
+            params={"user_id": "user_002"}, headers=_h(app, "user_002"),
         )
         assert resp.status_code == 404
 
@@ -203,10 +212,11 @@ def test_create_session_capacity_400():
     provider = InMemoryServiceProvider()
     provider.create_user("user_001")
     app = create_app(provider=provider, config=ServiceConfig())
+    app.state._test_tokens = {"user_001": provider.registry().issue_token("user_001", name="t")[0]}
     app.state.sessions._max_sessions_per_user = 1
     with TestClient(app) as tiny:
-        tiny.post("/api/NebulonMind/agent/session", params={"user_id": "user_001"})
-        resp = tiny.post("/api/NebulonMind/agent/session", params={"user_id": "user_001"})
+        tiny.post("/api/NebulonMind/agent/session", params={"user_id": "user_001"}, headers=_h(app, "user_001"))
+        resp = tiny.post("/api/NebulonMind/agent/session", params={"user_id": "user_001"}, headers=_h(app, "user_001"))
         assert resp.status_code == 400
         assert resp.json()["success"] is False
 
@@ -232,15 +242,16 @@ def test_chat_with_session_persists_transcript_and_continues(monkeypatch):
         "nmd_host.intelligence.providers.provider_from_env_with_model",
         lambda *a, **k: fake,
     )
-    with TestClient(_app()[0]) as client:
-        session_id = client.post("/api/NebulonMind/agent/session", params={"user_id": "user_001"}).json()["data"][
+    app, _ = _app()
+    with TestClient(app) as client:
+        session_id = client.post("/api/NebulonMind/agent/session", params={"user_id": "user_001"}, headers=_h(app, "user_001")).json()["data"][
             "session_id"
         ]
 
         first = client.post(
             "/api/NebulonMind/agent/chat",
             json={"text": "hello", "session_id": session_id},
-            params={"user_id": "user_001"},
+            params={"user_id": "user_001"}, headers=_h(app, "user_001"),
         )
         assert first.status_code == 200
         assert first.json()["data"]["answer"] == "First turn answer."
@@ -248,14 +259,14 @@ def test_chat_with_session_persists_transcript_and_continues(monkeypatch):
         # the session now holds the transcript
         got = client.get(
             f"/api/NebulonMind/agent/session/{session_id}",
-            params={"user_id": "user_001"},
+            params={"user_id": "user_001"}, headers=_h(app, "user_001"),
         )
         assert got.json()["data"]["message_count"] >= 2  # user + assistant
 
         second = client.post(
             "/api/NebulonMind/agent/chat",
             json={"text": "hi again", "session_id": session_id},
-            params={"user_id": "user_001"},
+            params={"user_id": "user_001"}, headers=_h(app, "user_001"),
         )
         assert second.status_code == 200
         assert second.json()["data"]["answer"] == "Second turn answer."
@@ -272,11 +283,12 @@ def test_chat_with_unknown_session_is_stateless(monkeypatch):
         "nmd_host.intelligence.providers.provider_from_env_with_model",
         lambda *a, **k: fake,
     )
-    with TestClient(_app()[0]) as client:
+    app, _ = _app()
+    with TestClient(app) as client:
         resp = client.post(
             "/api/NebulonMind/agent/chat",
             json={"text": "hello", "session_id": "does-not-exist"},
-            params={"user_id": "user_001"},
+            params={"user_id": "user_001"}, headers=_h(app, "user_001"),
         )
         assert resp.status_code == 200
         assert resp.json()["data"]["answer"] == "lonely answer."

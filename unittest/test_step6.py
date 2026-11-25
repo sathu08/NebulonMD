@@ -326,7 +326,14 @@ class _ScriptedLLM:
 def _app():
     provider = InMemoryServiceProvider()
     provider.create_user("user_001")
-    return create_app(provider=provider, config=ServiceConfig())
+    token, _ = provider.registry().issue_token("user_001", name="test")
+    app = create_app(provider=provider, config=ServiceConfig())
+    app.state._test_token = token
+    return app
+
+
+def _h(app):
+    return {"Authorization": f"Bearer {app.state._test_token}"}
 
 
 def test_llm_status_reports_not_configured(monkeypatch):
@@ -390,10 +397,12 @@ def test_agent_chat_returns_502_on_typed_llm_failure(monkeypatch):
         lambda *a, **k: _BoomLLM(),
     )
     with TestClient(_app()) as client:
+        app_for_auth = client.app
         resp = client.post(
             "/api/NebulonMind/agent/chat",
             json={"text": "Do you know my name?"},
             params={"user_id": "user_001"},
+            headers=_h(app_for_auth),
         )
     assert resp.status_code == 502
     assert resp.json()["success"] is False

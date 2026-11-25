@@ -26,8 +26,10 @@ def test_create_user_issues_entry_token_once():
         assert data["created"] is True
         assert data["token"].startswith("nmd_")
         assert data["save_required"] is True
-        # re-register returns no token
-        r2 = c.post(USER_URL, json={"username": "alice"})
+        # re-register needs the admin token now; returns no new token
+        h = {"Authorization": f"Bearer {data['token']}"}
+        r2 = c.post(USER_URL, json={"username": "alice"}, headers=h)
+        assert r2.status_code == 201
         assert r2.json()["data"]["created"] is False
         assert r2.json()["data"].get("token") in (None, "")
 
@@ -61,8 +63,10 @@ def test_protected_routes_require_token_once_issued():
 def test_cross_user_forbidden_and_revoke():
     with _client() as c:
         ta = c.post(USER_URL, json={"username": "alice"}).json()["data"]["token"]
-        tb = c.post(USER_URL, json={"username": "bob"}).json()["data"]["token"]
-        ha, hb = {"Authorization": f"Bearer {ta}"}, {"Authorization": f"Bearer {tb}"}
+        ha = {"Authorization": f"Bearer {ta}"}
+        # M-01: after the first user, registration needs an admin token.
+        tb = c.post(USER_URL, json={"username": "bob"}, headers=ha).json()["data"]["token"]
+        hb = {"Authorization": f"Bearer {tb}"}
         # cross-user -> 403
         assert c.get(TOKENS_URL, params={"user_id": "bob"}, headers=ha).status_code == 403
         # second token works, revoke kills only it

@@ -7,7 +7,12 @@ import logging
 from fastapi import APIRouter, Body, HTTPException, Query, Request
 
 from nmd_host.core.registry import UserNotFoundError
-from ..helpers import SCOPE_ADMIN_TOKENS, bundle_for
+from ..helpers import SCOPE_ADMIN_TOKENS, SCOPE_AGENT, SCOPE_READ, SCOPE_WRITE, bundle_for, require_service
+
+# Scopes minted on the first (entry) token. Everything the owner needs for
+# self-service (own memories, agent chat, own token management and console
+# settings) — but never admin:db, which needs an explicitly granted scope.
+ENTRY_SCOPES = [SCOPE_READ, SCOPE_WRITE, SCOPE_AGENT, SCOPE_ADMIN_TOKENS]
 from ..schemas import (
     TokenCreateRequest,
     TokenData,
@@ -36,10 +41,15 @@ router = APIRouter()
         "``created=false``. Usernames are *never* auto-registered — every "
         "other endpoint interprets its ``user_id`` query parameter as a "
         "username and rejects unregistered ones (403). No password is "
-        "used; a username alone identifies the client."
+        "used; a username alone identifies the client. "
+        "M-01: open registration is allowed only while no users exist "
+        "(first-user bootstrap). Afterwards a service-admin token is "
+        "required. The entry token carries least-privilege scopes "
+        "(memory read/write + agent chat), never full access."
     ),
     response_model=UserEnvelope,
     responses={
+        401: {"description": "authentication required (after bootstrap)"},
         403: {"description": "username registration rejected"},
     },
 )
@@ -50,6 +60,18 @@ def create_user(
     username = body.username
     provider = request.app.state.provider
     try:
+        # M-01: open registration is allowed only for the very first user
+        # (bootstrap). Use the registered-username count — not the bundle
+        # count, which only grows on first use. Uncountable -> admin-only.
+        registry = provider.registry()
+        registered = registry.user_count() if hasattr(registry, "user_count") else provider.user_count()
+    except Exception as exc:
+        logger.warning("create_user: user count unavailable, requiring admin: %s", exc)
+        registered = 1
+    if registered > 0:
+        # M-01: after the first (bootstrap) user, registration is admin-only.
+        require_service(request, SCOPE_ADMIN_TOKENS)
+    try:
         user_id, created = provider.create_user(username)
     except Exception as exc:  # defensive: wrap generic registry failures
         logger.warning("create_user(%r) failed: %s", username, exc)
@@ -58,8 +80,12 @@ def create_user(
     save_required = False
     if created:
         # Entry token (multi-token model): shown ONCE, client must save now.
+        # Least-privilege default scopes — never full-access (M-01), but
+        # including token management so the owner stays self-sufficient.
+        # admin:db is deliberately excluded: credential issuance needs an
+        # explicitly granted scope (M-02).
         try:
-            token, public = provider.registry().issue_token(username, name="initial")
+            token, public = provider.registry().issue_token(username, name="initial", scopes=list(ENTRY_SCOPES))
             token_id = public.get("token_id", "")
             save_required = True
         except Exception as exc:  # token issue must not fail registration

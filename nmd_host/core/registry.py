@@ -174,6 +174,18 @@ class UserRegistry(ABC):
         except Exception:
             return False
 
+    def auth_required(self, username: str) -> bool:
+        """True when the user must always present a token (M-05).
+
+        Set at registration and never cleared by revocation, so revoking
+        the last token cannot turn the account open.
+        """
+        return True
+
+    def user_count(self) -> int:
+        """Number of registered usernames (M-01 bootstrap gate)."""
+        raise NotImplementedError
+
 
 class NebulonDBUserRegistry(UserRegistry):
     """Production registry persisted via the NebulonDB REST API."""
@@ -363,7 +375,7 @@ class NebulonDBUserRegistry(UserRegistry):
             self.corpus,
             self.segment,
             "cosmos",
-            records=[{"text": json.dumps({"username": username, "unique_id": unique_id})}],
+            records=[{"text": json.dumps({"username": username, "unique_id": unique_id, "auth_required": True})}],
             set_columns=["text"],
         )
         return unique_id, True
@@ -384,6 +396,21 @@ class NebulonDBUserRegistry(UserRegistry):
                     return unique_id
         return None
 
+    def auth_required(self, username: str) -> bool:
+        """M-05: registration sets the flag; revocation never clears it.
+
+        Unknown users raise (callers check existence first); existing
+        records without the flag default to True (fail closed, M-07).
+        """
+        for record in self._records():
+            if record.get("username") == (username or "").strip():
+                return bool(record.get("auth_required", True))
+        raise UserNotFoundError(username)
+
+    def user_count(self) -> int:
+        """Number of registered usernames (M-01 bootstrap gate)."""
+        return len(self._records())
+
 
 class InMemoryUserRegistry(UserRegistry):
     """Dict-backed registry for offline tests (no NebulonDB)."""
@@ -391,6 +418,7 @@ class InMemoryUserRegistry(UserRegistry):
     def __init__(self, corpus: str = "nmd_Secrets", segment: str = "Authentication") -> None:
         super().__init__(corpus=corpus, segment=segment)
         self._users: Dict[str, str] = {}
+        self._auth_required: set = set()
         self._tokens: Dict[str, Dict] = {}  # token_hash -> full doc
         self._by_id: Dict[str, str] = {}  # token_id -> token_hash
 
@@ -405,6 +433,7 @@ class InMemoryUserRegistry(UserRegistry):
             return existing, False
         unique_id = _random_user_id()
         self._users[username] = unique_id
+        self._auth_required.add(username)
         return unique_id, True
 
     def resolve(self, username: str) -> str:
@@ -413,6 +442,15 @@ class InMemoryUserRegistry(UserRegistry):
         if unique_id is None:
             raise UserNotFoundError(username)
         return unique_id
+
+    def auth_required(self, username: str) -> bool:
+        """M-05: always True — set at registration, never cleared."""
+        self.resolve(username)  # raises when unregistered
+        return True
+
+    def user_count(self) -> int:
+        """Number of registered usernames (M-01 bootstrap gate)."""
+        return len(self._users)
 
     def issue_token(
         self,

@@ -20,6 +20,15 @@ from nmd_host.intelligence.llm_extractor import LLMExtractor
 from nmd_host.intelligence.providers import LLMProviderError
 from nmd_host.intelligence.schemas import MemoryCandidate, MemoryCategory
 
+def _authed_client(provider, config=None):
+    """TestClient with a user token attached (M-05: auth is required)."""
+    from fastapi.testclient import TestClient
+
+    token, _ = provider.registry().issue_token("user_001", name="test")
+    app = create_app(provider=provider, config=config) if config is not None else create_app(provider=provider)
+    return TestClient(app, headers={"Authorization": f"Bearer {token}"})
+
+
 THIRD_PERSON_FACT = "NebulonMind is built on NebulonDB."
 
 
@@ -97,7 +106,7 @@ def test_build_extractor_on_returns_llm_extractor(monkeypatch):
 def test_default_rules_ignore_third_person_fact():
     provider = InMemoryServiceProvider()
     provider.create_user("user_001")
-    with TestClient(create_app(provider=provider)) as client:
+    with _authed_client(provider) as client:
         resp = client.post(
             "/api/NebulonMind/intelligence/process",
             json={"text": THIRD_PERSON_FACT},
@@ -114,7 +123,7 @@ def test_toggle_on_stores_third_person_fact_via_llm(monkeypatch):
     provider = InMemoryServiceProvider()
     provider.create_user("user_001")
     config = ServiceConfig(llm_extractor=True)
-    with TestClient(create_app(provider=provider, config=config)) as client:
+    with _authed_client(provider, config) as client:
         resp = client.post(
             "/api/NebulonMind/intelligence/process",
             json={"text": THIRD_PERSON_FACT},
@@ -146,7 +155,7 @@ def test_toggle_on_with_llm_failure_falls_back_to_rules(monkeypatch):
     provider = InMemoryServiceProvider()
     provider.create_user("user_001")
     config = ServiceConfig(llm_extractor=True)
-    with TestClient(create_app(provider=provider, config=config)) as client:
+    with _authed_client(provider, config) as client:
         resp = client.post(
             "/api/NebulonMind/intelligence/decide",
             json={"text": "My name is Sathya."},
@@ -174,7 +183,7 @@ def test_toggle_on_empty_llm_payload_falls_back_to_rules(monkeypatch):
     provider = InMemoryServiceProvider()
     provider.create_user("user_001")
     config = ServiceConfig(llm_extractor=True)
-    with TestClient(create_app(provider=provider, config=config)) as client:
+    with _authed_client(provider, config) as client:
         resp = client.post(
             "/api/NebulonMind/intelligence/process",
             json={"text": "My name is Sathya. I like hiking."},
@@ -272,7 +281,7 @@ def test_llm_toggle_knowledge_category_now_stores(monkeypatch):
     provider = InMemoryServiceProvider()
     provider.create_user("user_001")
     config = ServiceConfig(llm_extractor=True)
-    with TestClient(create_app(provider=provider, config=config)) as client:
+    with _authed_client(provider, config) as client:
         resp = client.post(
             "/api/NebulonMind/intelligence/process",
             json={"text": THIRD_PERSON_FACT},

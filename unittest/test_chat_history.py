@@ -13,8 +13,9 @@ def client(monkeypatch, tmp_path):
     monkeypatch.setenv("NEBULONMD_HOME", str(tmp_path))
     provider = InMemoryServiceProvider()
     provider.create_user("user_001")
+    token, _ = provider.registry().issue_token("user_001", name="test")
     app = create_app(provider=provider, config=ServiceConfig())
-    with TestClient(app) as c:
+    with TestClient(app, headers={"Authorization": f"Bearer {token}"}) as c:
         yield c
 
 

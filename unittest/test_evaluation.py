@@ -209,7 +209,9 @@ def app_with_llm(monkeypatch):
     )
     provider = InMemoryServiceProvider()
     provider.create_user("user_001")
+    token, _ = provider.registry().issue_token("user_001", name="test")
     app = create_app(provider=provider, config=ServiceConfig())
+    app.state._test_token = token
     return app
 
 
@@ -229,6 +231,7 @@ def test_evaluation_run_endpoint(app_with_llm):
             "/api/NebulonMind/evaluation/run",
             json={"max_items": 3, "seed": True},
             params={"user_id": "user_001"},
+            headers={"Authorization": f"Bearer {app_with_llm.state._test_token}"},
         )
     assert resp.status_code == 200
     body = resp.json()
@@ -243,12 +246,14 @@ def test_evaluation_run_503_without_llm(monkeypatch):
     monkeypatch.setenv("NMD_LLM_PROVIDER", "")
     provider = InMemoryServiceProvider()
     provider.create_user("user_001")
+    token, _ = provider.registry().issue_token("user_001", name="test")
     app = create_app(provider=provider, config=ServiceConfig())
     with TestClient(app) as client:
         resp = client.post(
             "/api/NebulonMind/evaluation/run",
             json={"max_items": 2},
             params={"user_id": "user_001"},
+            headers={"Authorization": f"Bearer {token}"},
         )
     assert resp.status_code == 503
     assert resp.json()["success"] is False

@@ -293,8 +293,9 @@ def test_backend_compat_check_runs_against_reachable_backend():
 def test_metrics_endpoint_reports_request_counters_and_uptime():
     provider = InMemoryServiceProvider()
     provider.create_user("nmd_user_01")  # no auto-created user anymore
+    token, _ = provider.registry().issue_token("nmd_user_01", name="test")
     app = create_app(provider=provider, config=ServiceConfig())
-    with TestClient(app) as client:
+    with TestClient(app, headers={"Authorization": f"Bearer {token}"}) as client:
         client.get(f"{API}/search", params={"query": "hi", "user_id": "nmd_user_01"})
         client.get(f"{API}/health/live")
         text = client.get("/metrics").text

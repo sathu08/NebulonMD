@@ -1482,7 +1482,10 @@ const COMMANDS = [{
             }
 
             function restartService() {
-                apiPost('/config/restart')
+                if (!window.confirm('Restart the NebulonMind service now? Chat will reconnect shortly.')) {
+                    return;
+                }
+                apiPost('/config/restart', { confirm: true })
                     .then(() => {
                         closeSettings();
                         addMessage('system', 'Restarting service… the console will reconnect shortly.', 'system');

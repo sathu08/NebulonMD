@@ -171,6 +171,28 @@ def _deny_scope(required: str) -> HTTPException:
     )
 
 
+def validate_llm_base_url(value: object) -> str:
+    """Validate a runtime LLM base-URL write (M-04).
+
+    Allows ``https`` anywhere and ``http`` only for loopback hosts, and
+    rejects embedded credentials. Raises ``ValueError`` otherwise.
+    """
+    from urllib.parse import urlsplit
+
+    text = str(value or "").strip()
+    try:
+        parts = urlsplit(text)
+    except Exception as exc:
+        raise ValueError(f"invalid LLM base URL: {exc}") from exc
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise ValueError("LLM base URL must be an http(s) URL with a host")
+    if "@" in (parts.netloc or ""):
+        raise ValueError("LLM base URL must not embed credentials")
+    if parts.scheme == "http" and parts.hostname not in ("localhost", "127.0.0.1", "::1"):
+        raise ValueError("plain-http LLM endpoints are allowed only for loopback hosts")
+    return text
+
+
 def bundle_for(provider, user_id: str, request=None, require: str | None = None):
     """Resolve the user's ServiceBundle or raise the standard 403/401.
 
@@ -194,16 +216,24 @@ def bundle_for(provider, user_id: str, request=None, require: str | None = None)
     if request is None:
         return bundle
     presented = _presented_token(request)
-    registry = None
     try:
         registry = provider.registry()
-    except Exception:
-        registry = None
+    except Exception as exc:
+        # M-06: identity-store failure must fail closed, never open.
+        logger.error("identity registry unavailable: %s", exc)
+        raise HTTPException(
+            status_code=503,
+            detail="identity service unavailable",
+            headers={"WWW-Authenticate": "Bearer"},
+        ) from exc
+    identity_error = False
     verified = None
     if presented and registry is not None and hasattr(registry, "verify_token"):
         try:
             verified = registry.verify_token(presented)
-        except Exception:
+        except Exception as exc:
+            logger.error("token verification failed: %s", exc)
+            identity_error = True
             verified = None
     if verified is not None:
         if (verified.get("username") or "") != (user_id or "").strip():
@@ -216,13 +246,40 @@ def bundle_for(provider, user_id: str, request=None, require: str | None = None)
         if not _scopes_allow(granted, require):
             raise _deny_scope(require)
         return bundle
-    # No valid per-user token presented: enforce only when the user owns tokens.
+    if identity_error:
+        # M-06: a failed check is not "no token presented".
+        raise HTTPException(
+            status_code=503,
+            detail="identity service unavailable",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    # No valid per-user token presented: enforce when the user owns tokens
+    # or was registered with authentication required (M-05: revocation
+    # never clears the flag, so revoking the last token cannot open
+    # the account).
     needs_token = False
     if registry is not None and hasattr(registry, "user_has_tokens"):
         try:
             needs_token = bool(registry.user_has_tokens(user_id))
-        except Exception:
-            needs_token = False
+        except Exception as exc:
+            logger.error("token ownership check failed: %s", exc)
+            raise HTTPException(
+                status_code=503,
+                detail="identity service unavailable",
+                headers={"WWW-Authenticate": "Bearer"},
+            ) from exc
+    if not needs_token and registry is not None and hasattr(registry, "auth_required"):
+        try:
+            needs_token = bool(registry.auth_required(user_id))
+        except UserNotFoundError:
+            raise
+        except Exception as exc:
+            logger.error("auth-required check failed: %s", exc)
+            raise HTTPException(
+                status_code=503,
+                detail="identity service unavailable",
+                headers={"WWW-Authenticate": "Bearer"},
+            ) from exc
     if needs_token:
         raise HTTPException(
             status_code=401,
@@ -232,11 +289,13 @@ def bundle_for(provider, user_id: str, request=None, require: str | None = None)
     return bundle
 
 
-def require_service(request, require: str | None = None) -> dict:
+def require_service(request, require: str | None = None, explicit_scope: bool = False) -> dict:
     """Gate for user-less service routes (config, system, scheduler status).
 
     Requires a valid per-user token (any user) and, when ``require`` is set,
-    the matching scope (empty-scope tokens are full-access). Returns the
+    the matching scope (empty-scope tokens are full-access, unless
+    ``explicit_scope`` is True — used for credential issuance, where only
+    an explicitly granted scope qualifies). Returns the
     verified token info. No ``user_id`` binding — the token owner is whoever
     holds it. Raises 401 (missing/invalid) or 403 (scope).
     """
@@ -247,7 +306,8 @@ def require_service(request, require: str | None = None) -> dict:
     if presented and registry is not None and hasattr(registry, "verify_token"):
         try:
             verified = registry.verify_token(presented)
-        except Exception:
+        except Exception as exc:
+            logger.error("service token verification failed: %s", exc)
             verified = None
     if verified is None:
         raise HTTPException(
@@ -256,6 +316,9 @@ def require_service(request, require: str | None = None) -> dict:
             headers={"WWW-Authenticate": "Bearer"},
         )
     granted = list(verified.get("scopes") or [])
+    if explicit_scope and not granted:
+        # M-02: full-access tokens do not qualify for credential issuance.
+        raise _deny_scope(require)
     if not _scopes_allow(granted, require):
         raise _deny_scope(require)
     return verified

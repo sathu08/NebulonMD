@@ -73,9 +73,9 @@ def test_requires_bearer_token(monkeypatch):
         assert client.get(URL, headers={"Authorization": "Bearer nmd_wrong"}).status_code == 401
 
 
-def test_issues_credentials_with_full_token(monkeypatch):
+def test_issues_credentials_with_explicit_admin_db_scope(monkeypatch):
     _stub_config(monkeypatch)
-    app, token = _app_with_user()
+    app, token = _app_with_user(scopes=["admin:db"])
     with TestClient(app) as client:
         resp = client.get(URL, headers={"Authorization": f"Bearer {token}"})
     assert resp.status_code == 200
@@ -86,6 +86,15 @@ def test_issues_credentials_with_full_token(monkeypatch):
         "username": STUB_USER,
         "password": STUB_PASSWORD,
     }
+
+
+def test_full_access_token_refused_for_credentials(monkeypatch):
+    # M-02: full-access (empty-scope) tokens do not qualify for issuance.
+    _stub_config(monkeypatch)
+    app, token = _app_with_user()
+    with TestClient(app) as client:
+        resp = client.get(URL, headers={"Authorization": f"Bearer {token}"})
+    assert resp.status_code == 403
 
 
 def test_scoped_admin_db_token_passes(monkeypatch):
@@ -106,9 +115,9 @@ def test_scoped_token_without_admin_db_denied(monkeypatch):
 
 def test_not_user_bound_but_still_scoped(monkeypatch):
     # db_connection is service-level (no user_id): any verified token with
-    # the scope passes, regardless of which user owns it.
+    # an explicitly granted admin:db scope passes, regardless of owner.
     _stub_config(monkeypatch)
-    app, token = _app_with_user(username="alice")
+    app, token = _app_with_user(username="alice", scopes=["admin:db"])
     provider = app.state.provider
     provider.create_user("bob")
     with TestClient(app) as client:
@@ -117,7 +126,7 @@ def test_not_user_bound_but_still_scoped(monkeypatch):
 
 def test_refuses_when_backend_unconfigured(monkeypatch):
     _stub_config(monkeypatch, username="", password="")
-    app, token = _app_with_user()
+    app, token = _app_with_user(scopes=["admin:db"])
     with TestClient(app) as client:
         resp = client.get(URL, headers={"Authorization": f"Bearer {token}"})
     assert resp.status_code == 503
@@ -126,7 +135,7 @@ def test_refuses_when_backend_unconfigured(monkeypatch):
 
 def test_password_never_logged(monkeypatch, caplog):
     _stub_config(monkeypatch)
-    app, token = _app_with_user()
+    app, token = _app_with_user(scopes=["admin:db"])
     with caplog.at_level(logging.INFO, logger="nmd_host.api.routes.system"), TestClient(app) as client:
         assert client.get(URL, headers={"Authorization": f"Bearer {token}"}).status_code == 200
     assert STUB_PASSWORD not in caplog.text

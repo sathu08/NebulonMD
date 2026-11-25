@@ -112,7 +112,9 @@ def app_with_llm(monkeypatch):
     )
     provider = InMemoryServiceProvider()
     provider.create_user("user_001")
+    token, _ = provider.registry().issue_token("user_001", name="test")
     app = create_app(provider=provider, config=ServiceConfig())
+    app.state._test_token = token
     return app
 
 
@@ -122,6 +124,7 @@ def test_agent_chat_response_carries_trace(app_with_llm):
             "/api/NebulonMind/agent/chat",
             json={"text": "hi"},
             params={"user_id": "user_001"},
+            headers={"Authorization": f"Bearer {app_with_llm.state._test_token}"},
         )
     assert resp.status_code == 200
     body = resp.json()

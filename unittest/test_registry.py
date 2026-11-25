@@ -226,7 +226,9 @@ def test_nebulondb_registry_round_trips_over_real_cosmos_shape():
     # the identity row really is a single JSON doc in the text column
     rows = client.get_data("nmd_Secrets", "Authentication", "cosmos")
     decoded = [json.loads(r["text"]) for r in rows if isinstance(json.loads(r["text"]), dict)]
-    assert {"username": "alice", "unique_id": unique_id} in decoded
+    matches = [d for d in decoded if d.get("username") == "alice" and d.get("unique_id") == unique_id]
+    assert matches, "identity row missing"
+    assert matches[0].get("auth_required") is True
 
 
 def test_nebulondb_registry_skips_non_json_seed_rows():
@@ -258,7 +260,8 @@ def test_create_user_endpoint_returns_user_id(client, provider):
 
 def test_create_user_endpoint_idempotent(client):
     first = client.post(USER_URL, json={"username": "alice"}).json()["data"]
-    second = client.post(USER_URL, json={"username": "alice"}).json()["data"]
+    admin = {"Authorization": f"Bearer {first['token']}"}
+    second = client.post(USER_URL, json={"username": "alice"}, headers=admin).json()["data"]
     assert second["user_id"] == first["user_id"]
     assert second["created"] is False
 
@@ -339,7 +342,9 @@ def test_registered_user_can_use_endpoints(client):
 
 def test_cross_user_isolation(client):
     tok_alice = client.post(USER_URL, json={"username": "alice"}).json()["data"].get("token", "")
-    tok_bob = client.post(USER_URL, json={"username": "bob"}).json()["data"].get("token", "")
+    ha = {"Authorization": f"Bearer {tok_alice}"}
+    # M-01: second registration needs the first user's admin token.
+    tok_bob = client.post(USER_URL, json={"username": "bob"}, headers=ha).json()["data"].get("token", "")
     ha = {"Authorization": f"Bearer {tok_alice}"} if tok_alice else {}
     hb = {"Authorization": f"Bearer {tok_bob}"} if tok_bob else {}
     created_alice = client.post(

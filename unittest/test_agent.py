@@ -161,16 +161,18 @@ def app_with_llm(monkeypatch):
     provider = InMemoryServiceProvider()
     provider.create_user("user_001")
     app = create_app(provider=provider, config=ServiceConfig())
-    return app, fake
+    token, _ = provider.registry().issue_token("user_001", name="test")
+    return app, fake, token
 
 
 def test_agent_chat_endpoint_returns_envelope(app_with_llm):
-    app, fake = app_with_llm
+    app, fake, token = app_with_llm
     with TestClient(app) as client:
         resp = client.post(
             "/api/NebulonMind/agent/chat",
             json={"text": "Do you know my name?"},
             params={"user_id": "user_001"},
+            headers={"Authorization": f"Bearer {token}"},
         )
     assert resp.status_code == 200
     body = resp.json()
@@ -183,19 +185,21 @@ def test_agent_chat_endpoint_503_without_llm_provider(monkeypatch):
     monkeypatch.setenv("NMD_LLM_PROVIDER", "")
     provider = InMemoryServiceProvider()
     provider.create_user("user_001")
+    token, _ = provider.registry().issue_token("user_001", name="test")
     app = create_app(provider=provider, config=ServiceConfig())
     with TestClient(app) as client:
         resp = client.post(
             "/api/NebulonMind/agent/chat",
             json={"text": "hi"},
             params={"user_id": "user_001"},
+            headers={"Authorization": f"Bearer {token}"},
         )
     assert resp.status_code == 503
     assert resp.json()["success"] is False
 
 
 def test_agent_chat_endpoint_422_without_text(app_with_llm):
-    app, _ = app_with_llm
+    app, _, _ = app_with_llm
     with TestClient(app) as client:
         resp = client.post(
             "/api/NebulonMind/agent/chat",
