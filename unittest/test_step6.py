@@ -338,8 +338,9 @@ def _h(app):
 
 def test_llm_status_reports_not_configured(monkeypatch):
     monkeypatch.setenv("NMD_LLM_PROVIDER", "")
-    with TestClient(_app()) as client:
-        resp = client.get("/api/NebulonMind/llm/status")
+    app = _app()
+    with TestClient(app) as client:
+        resp = client.get("/api/NebulonMind/llm/status", headers=_h(app))
     assert resp.status_code == 200
     assert resp.json()["success"] is True
     data = resp.json()["data"]
@@ -350,8 +351,9 @@ def test_llm_status_reports_not_configured(monkeypatch):
 
 def test_llm_status_reports_configuration_error(monkeypatch):
     monkeypatch.setenv("NMD_LLM_PROVIDER", "sky-whale")
-    with TestClient(_app()) as client:
-        resp = client.get("/api/NebulonMind/llm/status")
+    app = _app()
+    with TestClient(app) as client:
+        resp = client.get("/api/NebulonMind/llm/status", headers=_h(app))
     data = resp.json()["data"]
     assert data["provider"] == "sky-whale"
     assert data["configured"] is False
@@ -361,8 +363,9 @@ def test_llm_status_reports_configuration_error(monkeypatch):
 def test_llm_status_never_leaks_api_keys(monkeypatch):
     monkeypatch.setenv("NMD_LLM_PROVIDER", "openai")
     monkeypatch.setenv("NMD_LLM_API_KEY", "sk-supersecret-1234")
-    with TestClient(_app()) as client:
-        resp = client.get("/api/NebulonMind/llm/status")
+    app = _app()
+    with TestClient(app) as client:
+        resp = client.get("/api/NebulonMind/llm/status", headers=_h(app))
     body = resp.json()
     assert "sk-supersecret-1234" not in str(body)
     assert body["success"] is True
@@ -379,8 +382,9 @@ def test_llm_status_reports_configured_provider(monkeypatch):
             return LLMResponse(text="ok", provider="openai")
 
     monkeypatch.setattr("nmd_host.intelligence.providers.provider_from_env", lambda: _Fake())
-    with TestClient(_app()) as client:
-        resp = client.get("/api/NebulonMind/llm/status")
+    app = _app()
+    with TestClient(app) as client:
+        resp = client.get("/api/NebulonMind/llm/status", headers=_h(app))
     data = resp.json()["data"]
     assert data["configured"] is True
     assert data["model"] == "gpt-4o-mini"

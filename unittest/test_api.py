@@ -53,7 +53,9 @@ def client(provider):
         def _auth_headers(user_id, headers):
             headers = dict(headers or {})
             if "authorization" not in {k.lower() for k in headers}:
-                tok = tokens.get(user_id, "")
+                # M-16 gated endpoints (health/metrics) carry no user_id:
+                # fall back to the fixture's first user token.
+                tok = tokens.get(user_id, "") or tokens.get("user_001", "")
                 if tok:
                     headers["Authorization"] = f"Bearer {tok}"
             return headers

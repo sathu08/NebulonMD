@@ -89,7 +89,7 @@ def test_offline_expiry_cleanup_blocks_retrieval():
     memory.lifecycle.expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
     repo.update(memory.memory_id, {"lifecycle": memory.lifecycle.model_dump(mode="json")})
 
-    assert manager.cleanup() == 1
+    assert manager.cleanup(user_id="user_001") == 1
     assert repo.get(memory.memory_id) is None
     assert manager.retrieve("hnsw indexing", top_k=5) == []
 

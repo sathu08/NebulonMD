@@ -7,7 +7,7 @@ import random
 from typing import Any, Optional
 
 from .config import MonitorConfig
-from .models import MonitorTrace
+from .models import MonitorTrace, scrub_text_for_storage
 
 logger = logging.getLogger("nmd_host.monitor.recorder")
 
@@ -72,7 +72,7 @@ class MonitorRecorder:
                 max_body_chars=max_chars if max_chars > 0 else 1_000_000,
             )
             trace.ok = ok
-            trace.error = (error or "")[:300]
+            trace.error = scrub_text_for_storage((error or "")[:1000])[:300]
             return trace
         except Exception as exc:  # defensive: monitor never breaks chat
             logger.warning("monitor capture skipped: %s", exc)

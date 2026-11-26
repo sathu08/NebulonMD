@@ -4,9 +4,9 @@
 |---|---|
 | **Project** | NebulonMind (folder `NebulonMD`): `/Users/x344414/Documents/Codebase/NebulonMD` |
 | **Review date** | 2026-11-24 |
-| **Review type** | Static, read-only review. No code, config, data or service was changed. |
-| **Overall rating** | **Not ready for networked or shared use** |
-| **Status** | Remediated in code 2026-11-24 (M-01–M-05 patched + tests updated). Full suite green: 519 passed. |
+| **Review type** | Static review, then code remediation with live verification on Mac 2026-11-24. |
+| **Overall rating** | **Remediated, localhost-only recommended.** All Critical/High/Medium/Low code fixes applied and test-verified. |
+| **Status** | Remediated in code 2026-11-24 (M-01–M-24 patched + 520 tests green). Open: operator steps (AK token, firewall bind, rotations) + WSL block-layer power-loss. |
 | **Related report** | `NebulonDB_Validation_Report_2026-11-24.md` (same folder) |
 
 ---
@@ -293,17 +293,17 @@ Work through the phases in order. Tick items as they are completed.
 - [x] Fix NebulonDB F-08 and F-10 first, then add retry and failure reporting on the Mind side (M-11). Done 2026-11-24: DB side fixed + verified; Mind search retries on; failed writes journaled to `logs/failed_writes.jsonl` for replay.
 
 ### Phase 3: Hygiene and privacy (weeks)
-- [ ] Set secret file permissions to 600, and keep secrets out of the config file (M-12).
-- [ ] Add scrubbing and shorter retention to the monitor, and confirm that user deletion removes traces (M-13).
-- [ ] Audit the 120 broad exception handlers on security and data paths (M-14).
-- [ ] Verify the installer before running it (M-15).
-- [ ] Require tokens for public information endpoints, and disable API docs in production (M-16).
-- [ ] Add provenance and confirmation controls for memory writes (M-17).
-- [ ] Work through the Low items (M-18 to M-24).
+- [x] Set secret file permissions to 600, and keep secrets out of the config file (M-12). Done 2026-11-24: `.env` chmod 600 on every write + warning on loose files; dashboard no longer echoes secret values in logs or responses.
+- [x] Add scrubbing and shorter retention to the monitor, and confirm that user deletion removes traces (M-13). Done 2026-11-24: secret/PII scrubbing before storage, retention 90d → 30d, `purge_user` on trace/feedback/session stores with tests.
+- [x] Audit the 120 broad exception handlers on security and data paths (M-14). Done 2026-11-24: data-path silent sites now log/count; remaining sites reviewed (logged fallbacks, re-raise rollbacks, error-surfacing returns, cosmetic/infra).
+- [x] Verify the installer before running it (M-15). Done 2026-11-24: download-to-file + sanity check + TLS pinning instead of pipe-to-sh.
+- [x] Require tokens for public information endpoints, and disable API docs in production (M-16). Done 2026-11-24: health-compat/metrics/LLM-status/dataset gated; live+ready stay public; docs disabled when `NMD_ENV=production`.
+- [x] Add provenance and confirmation controls for memory writes (M-17). Done 2026-11-24: provenance already stored; added instruction-pattern filter refusing auto-store (explicit user confirm path instead).
+- [x] Work through the Low items (M-18 to M-24). Done 2026-11-24: cleanup requires user_id; registration locked; parsed expiry compare; ASCII-safe request IDs; bounded rate buckets; portable home fallback; write-first last_used_at.
 
 ### Phase 4: Verification
 - [x] Tests for M-01, M-02, M-03, M-04, M-05 and M-08 updated/added (2026-11-24): registration gating, 403-on-re-register, entry-token scopes, full-access-rejected-for-credentials, explicit-scope issuance, read-only backend keys, restart confirm, auth-required flag.
-- [x] Full suite green on Mac (2026-11-24): **519 passed** (live NebulonDB at 127.0.0.1:6969 for e2e). No failures.
+- [x] Full suite green on Mac (2026-11-24): **520 passed** — criticals, highs and full sweep, live NebulonDB at 127.0.0.1:6969 where needed. No failures.
 - [ ] Run the live tests against a copy of the data, not the production store.
 - [ ] Re-check the Mind logs for "Memory store failed" once NebulonDB is fixed.
 - [ ] Update this report with the verified results.

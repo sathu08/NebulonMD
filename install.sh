@@ -131,7 +131,17 @@ if ! command -v uv >/dev/null 2>&1; then
     log "uv is not installed."
     log "Installing uv..."
 
-    curl -LsSf https://astral.sh/uv/install.sh | sh
+    # M-15: never pipe a live download straight into sh. Fetch to a file
+    # first so a truncated / tampered payload fails before execution.
+    UV_INSTALLER="$(mktemp -t nebulonmd-uv-install.XXXXXX.sh)"
+    trap 'rm -f "$UV_INSTALLER"' EXIT
+    curl -LsSf --proto "=https" --tlsv1.2 https://astral.sh/uv/install.sh -o "$UV_INSTALLER"
+    if [[ ! -s "$UV_INSTALLER" ]] || ! head -n 1 "$UV_INSTALLER" | grep -q "^#!/bin/sh"; then
+        error "uv installer download looks invalid (empty or not a shell script); aborting."
+    fi
+    sh "$UV_INSTALLER"
+    rm -f "$UV_INSTALLER"
+    trap - EXIT
 
     export PATH="$HOME/.local/bin:$PATH"
 fi

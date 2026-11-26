@@ -99,7 +99,11 @@ def delete_if_present(client, memory_id, user_id):
 
 def test_api_health_backend_up(api_context):
     client, provider = api_context
-    resp = client.get("/api/NebulonMind/health")
+    # M-16: the compat alias requires any verified token.
+    name = "user_" + uuid.uuid4().hex[:12]
+    provider.create_user(name)
+    tok, _ = provider.registry().issue_token(name, name="t")
+    resp = client.get("/api/NebulonMind/health", headers={"Authorization": f"Bearer {tok}"})
     assert resp.status_code == 200
     body = resp.json()
     assert body["success"] is True

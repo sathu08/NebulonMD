@@ -53,6 +53,13 @@ class InMemorySessionStore:
     def delete(self, user_id: str, session_id: str) -> bool:
         return self._sessions.pop((user_id, session_id), None) is not None
 
+    def purge_user(self, user_id: str) -> int:
+        """Delete every session of a user (M-13). Returns the count."""
+        doomed = [k for k in self._sessions if k[0] == user_id]
+        for key in doomed:
+            del self._sessions[key]
+        return len(doomed)
+
 
 class NebulonDBSessionStore:
     """Sessions persisted in COSMOS ``mind_sessions`` (per-user segments)."""
@@ -123,6 +130,25 @@ class NebulonDBSessionStore:
         if record is None:
             return False
         return self._api.delete_record(self.CORPUS, self._segment(user_id), "cosmos", record["_id"])
+
+    def purge_user(self, user_id: str) -> int:
+        """Delete every session of a user (M-13). Best-effort; returns count."""
+        try:
+            records = self._load(user_id)
+        except Exception as exc:
+            logger.warning("purge_user: read failed for %s: %s", user_id, exc)
+            return 0
+        deleted = 0
+        for record in records or []:
+            rid = record.get("_id")
+            if rid is None:
+                continue
+            try:
+                if self._api.delete_record(self.CORPUS, self._segment(user_id), "cosmos", rid):
+                    deleted += 1
+            except Exception as exc:
+                logger.warning("purge_user: delete failed for %s: %s", user_id, exc)
+        return deleted
 
 
 __all__ = [

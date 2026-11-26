@@ -82,6 +82,12 @@ class InMemoryMonitorStore:
         except Exception:
             return False
 
+    def purge_user(self) -> int:
+        """Delete every trace/feedback held for this user (M-13)."""
+        count = len(self._traces)
+        self._traces.clear()
+        return count
+
     def get_feedback(self, trace_id: str = "", limit: int = 50, offset: int = 0) -> List[MonitorFeedback]:
         """Get feedback entries, optionally filtered by trace_id."""
         items = [t for t in self._traces.values() if isinstance(t, MonitorFeedback)]
@@ -235,6 +241,33 @@ class NebulonDBMonitorStore:
                 items.append(fb)
         items.sort(key=lambda f: f.created_at_ms, reverse=True)
         return items[offset : offset + max(0, limit)]
+
+    def purge_user(self) -> int:
+        """Delete every trace + feedback record for this user (M-13).
+
+        Best-effort per record; returns the deleted count. Records without
+        a backend id are skipped (already unreachable).
+        """
+        deleted = 0
+        for corpus, segment in (
+            (self.CORPUS, self._segment),
+            (self.FEEDBACK_CORPUS, f"user_{self._user_id}"),
+        ):
+            try:
+                records = self._api.get_data(corpus, segment, "cosmos")
+            except Exception as exc:
+                logger.warning("purge_user: read failed for %s/%s: %s", corpus, segment, exc)
+                continue
+            for record in records or []:
+                rid = record.get("_id")
+                if rid is None:
+                    continue
+                try:
+                    if self._api.delete_record(corpus, segment, "cosmos", rid):
+                        deleted += 1
+                except Exception as exc:
+                    logger.warning("purge_user: delete failed for %s/%s id %s: %s", corpus, segment, rid, exc)
+        return deleted
 
 
 def monitor_store_for(provider: Any, username: str):

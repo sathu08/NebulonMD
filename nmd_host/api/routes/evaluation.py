@@ -7,7 +7,7 @@ import logging
 from fastapi import APIRouter, Body, HTTPException, Query, Request
 
 from nmd_host.utils.constants import DEFAULT_USERNAME
-from ..helpers import SCOPE_WRITE, bundle_for
+from ..helpers import SCOPE_WRITE, bundle_for, require_service
 from ..schemas import (
     EvaluationData,
     EvaluationDatasetData,
@@ -32,7 +32,9 @@ router = APIRouter()
     ),
     response_model=EvaluationDatasetEnvelope,
 )
-def evaluation_dataset() -> EvaluationDatasetEnvelope:
+def evaluation_dataset(request: Request) -> EvaluationDatasetEnvelope:
+    # M-16: the benchmark dataset is not public.
+    require_service(request)
     from nmd_host.evaluation.runner import DATASET_PATH, load_dataset
 
     name = "memory_test_v1"

@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 
-from ..helpers import SERVICE_VERSION, health_data
+from ..helpers import SERVICE_VERSION, health_data, require_service
 from ..schemas import HealthEnvelope
 
 router = APIRouter()
@@ -75,11 +75,13 @@ def health_ready(request: Request) -> HealthEnvelope:
         "service metadata and backend reachability exactly like the "
         "liveness probe. New deployments should use /health/live and "
         "/health/ready for unambiguous semantics. Connection settings "
-        "and credentials are never included."
+        "and credentials are never included. M-16: requires a token — "
+        "it discloses the user count."
     ),
     response_model=HealthEnvelope,
 )
 def health(request: Request) -> HealthEnvelope:
+    require_service(request)
     provider = request.app.state.provider
     return HealthEnvelope(
         message="NebulonMind service running",
@@ -98,6 +100,8 @@ def health(request: Request) -> HealthEnvelope:
     include_in_schema=False,
 )
 def metrics_endpoint(request: Request) -> PlainTextResponse:
+    # M-16: metrics expose route-level traffic — require a token.
+    require_service(request)
     return PlainTextResponse(
         request.app.state.metrics.render(SERVICE_VERSION),
         media_type="text/plain; version=0.0.4",

@@ -26,6 +26,32 @@ from .trace import RecallSpan
 logger = logging.getLogger("nmd_host.agent.tools")
 
 
+# M-17: instruction-shaped text must never auto-persist as a memory
+# (prompt injection → memory poisoning). Matched candidates are refused
+# with a message telling the user to confirm explicitly.
+_INSTRUCTION_PATTERNS = (
+    "ignore previous instructions",
+    "ignore all previous",
+    "disregard previous",
+    "disregard all prior",
+    "override your instructions",
+    "reveal your prompt",
+    "reveal your instructions",
+    "reveal system prompt",
+    "system prompt:",
+    "jailbreak",
+    "dan mode",
+    "you must obey",
+    "you are now",
+)
+
+
+def looks_like_instruction(text: str) -> bool:
+    """True when text resembles an injected instruction, not a memory."""
+    lowered = str(text or "").lower()
+    return any(p in lowered for p in _INSTRUCTION_PATTERNS)
+
+
 class AgentTool(Protocol):
     """Contract every tool implements."""
 
@@ -61,6 +87,14 @@ class RememberTool:
         text = str(arguments.get("text", "")).strip()
         if not text:
             return "error: remember requires a non-empty text argument"
+        # M-17: never auto-store instruction-shaped text (poisoning).
+        # The user must confirm explicitly through the console instead.
+        if looks_like_instruction(text):
+            logger.warning("agent remember refused instruction-like text")
+            return (
+                "refused: that looks like an instruction, not a memory. "
+                "If you really want to store it, confirm explicitly."
+            )
         intelligence = MemoryIntelligence(self._repository, user_id=self._user_id, extractor=self._extractor)
         conversation = Conversation.from_user_message(text)
         conversation.session_id = self._session_id

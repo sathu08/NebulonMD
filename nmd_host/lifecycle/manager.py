@@ -93,7 +93,12 @@ class MemoryLifecycleManager:
             "valid_configuration": self.retention.is_valid_configuration(memory),
         }
 
-    def cleanup(self, user_id: Optional[str] = None, session_ended: bool = False) -> int:
+    def cleanup(self, user_id: str, session_ended: bool = False) -> int:
+        """Delete expired memories for exactly one user (M-18).
+
+        ``user_id`` is required: cleanup with ``None`` used to mean
+        "every user", which could wipe other users' memories.
+        """
         return self.forgetting.cleanup(user_id=user_id, session_ended=session_ended)
 
     def consolidate(

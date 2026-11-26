@@ -19,7 +19,7 @@ class MonitorConfig:
     sample_rate: float = 1.0
     redact: bool = True
     max_body_chars: int = 2000
-    retention_days: int = 90
+    retention_days: int = 30
 
     @classmethod
     def from_env(cls) -> "MonitorConfig":
@@ -31,7 +31,7 @@ class MonitorConfig:
             sample_rate=rate,
             redact=_env_bool("NMD_MONITOR_REDACT", True),
             max_body_chars=_env_int("NMD_MONITOR_MAX_BODY_CHARS", 2000),
-            retention_days=_env_int("NMD_MONITOR_RETENTION_DAYS", 90),
+            retention_days=_env_int("NMD_MONITOR_RETENTION_DAYS", 30),
         )
 
 

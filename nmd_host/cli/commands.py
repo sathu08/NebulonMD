@@ -9,6 +9,7 @@ credentials are present in ``.env`` (prompting to create them when missing).
 
 from __future__ import annotations
 
+import logging
 import os
 import shutil
 import sys
@@ -77,6 +78,9 @@ SKIP_BACKEND_CHECK = os.environ.get("NMD_SKIP_BACKEND_CHECK", "false").lower() i
 PYCACHE_PRUNE_DIRS = {".git", ".venv", "venv", "node_modules", ".mypy_cache"}
 
 
+logger = logging.getLogger("nmd_host.cli.commands")
+
+
 def _out(message: str) -> None:
     """Write to the console only when not inside the Textual TUI.
 
@@ -125,8 +129,29 @@ def is_nebulondb_reachable() -> bool:
     return is_port_open(NEBULONDB_API_HOST, NEBULONDB_API_PORT)
 
 
+def _harden_secret_file(path) -> None:
+    """Best-effort owner-only permissions on a secret-bearing file (M-12)."""
+    try:
+        os.chmod(path, 0o600)
+    except OSError as exc:
+        logger.warning("could not chmod 600 %s: %s", path, exc)
+
+
+def _warn_loose_secret_file(path) -> None:
+    """Warn when an existing secret file is group/other-readable (M-12)."""
+    try:
+        if path.exists() and path.stat().st_mode & 0o077:
+            logger.warning(
+                "insecure permissions on %s (%o): run 'chmod 600 %s'",
+                path, path.stat().st_mode & 0o777, path,
+            )
+    except OSError:
+        pass
+
+
 def _read_env() -> dict:
     """Return ``{KEY: value}`` entries currently stored in ``.env``."""
+    _warn_loose_secret_file(ENV_FILE)
     entries: dict = {}
     if not ENV_FILE.exists():
         return entries
@@ -155,6 +180,7 @@ def _write_env_key(key: str, value: str) -> None:
     if not replaced:
         lines.append(f"{key}={value}")
     ENV_FILE.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    _harden_secret_file(ENV_FILE)
 
 
 def backend_credentials_present() -> bool:

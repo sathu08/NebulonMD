@@ -277,7 +277,8 @@ class NebulonDBClient:
         for _corpus in ("mind_traces", "mind_sessions", "mind_background", "mind_feedback"):
             try:
                 self.ensure_corpus(_corpus, "cosmos")
-            except Exception:
+            except Exception as exc:
+                logger.debug("ensure_corpus best-effort skip for %s: %s", _corpus, exc)
                 pass
 
     def list_segment(self, corpus: str, ndb_type: str) -> List[Dict[str, Any]]:

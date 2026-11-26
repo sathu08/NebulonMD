@@ -121,7 +121,7 @@ class ServiceConfig:
     monitor_sample_rate: float = 1.0
     monitor_redact: bool = True
     monitor_max_body_chars: int = 2000
-    monitor_retention_days: int = 90
+    monitor_retention_days: int = 30
 
     @classmethod
     def from_env(cls, env_file: Path | None = None) -> ServiceConfig:
@@ -153,7 +153,7 @@ class ServiceConfig:
             monitor_sample_rate=_env_float("NMD_MONITOR_SAMPLE_RATE", 1.0),
             monitor_redact=_env_bool("NMD_MONITOR_REDACT", True),
             monitor_max_body_chars=_env_int("NMD_MONITOR_MAX_BODY_CHARS", 2000),
-            monitor_retention_days=_env_int("NMD_MONITOR_RETENTION_DAYS", 90),
+            monitor_retention_days=_env_int("NMD_MONITOR_RETENTION_DAYS", 30),
         )
 
     @classmethod

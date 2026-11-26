@@ -49,7 +49,12 @@ class ForgettingManager:
         """Delete one memory through the repository (graph → vector → truth)."""
         return self._repository.delete(memory_id)
 
-    def cleanup(self, user_id: Optional[str] = None, session_ended: bool = False) -> int:
+    def cleanup(self, user_id: str, session_ended: bool = False) -> int:
+        """Delete expired memories for exactly one user (M-18).
+
+        ``user_id`` is required: cleanup with ``None`` used to mean
+        "every user", which could wipe other users' memories.
+        """
         """Delete every eligible memory; returns the number deleted."""
         deleted = 0
         for memory in self.find_expired(user_id=user_id, session_ended=session_ended):

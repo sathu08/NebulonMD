@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 import uuid
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Dict, List, Optional, Tuple
@@ -32,6 +33,9 @@ if TYPE_CHECKING:
     from ..api import NebulonDBClient
 
 logger = logging.getLogger("nmd_host.core.registry")
+
+# M-19: serialize check-then-insert registration (TOCTOU guard).
+_registry_lock = threading.Lock()
 
 
 class UserNotFoundError(RuntimeError):
@@ -62,6 +66,39 @@ def _new_token_plaintext() -> str:
     import secrets as _secrets
 
     return f"{TOKEN_PREFIX}{_secrets.token_urlsafe(32)}"
+
+
+def _parse_expiry(value: object) -> Optional["datetime.datetime"]:
+    """Parse an ISO-8601 expiry to an aware datetime (M-20).
+
+    String comparison breaks across timezone offsets (``+00:00`` vs ``Z``
+    vs naive), so parse and compare real timestamps; unparseable values
+    mean "no usable expiry" rather than a wrong verdict.
+    """
+    import datetime as _dt
+
+    if not value:
+        return None
+    try:
+        parsed = _dt.datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (ValueError, TypeError):
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=_dt.timezone.utc)
+    return parsed
+
+
+def _is_expired(value: object, now: Optional["datetime.datetime"] = None) -> bool:
+    """True when an ISO-8601 expiry is in the past (M-20: parsed, not string-compared)."""
+    import datetime as _dt
+
+    expires_at = _parse_expiry(value)
+    if expires_at is None:
+        return False
+    moment = now or _dt.datetime.now(_dt.timezone.utc)
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=_dt.timezone.utc)
+    return moment >= expires_at
 
 
 def _new_token_id() -> str:
@@ -354,32 +391,33 @@ class NebulonDBUserRegistry(UserRegistry):
             if not _hmac.compare_digest(str(doc.get("token_hash", "")), want):
                 continue
             expires_at = doc.get("expires_at")
-            if expires_at and str(expires_at) <= now_iso and len(str(expires_at)) >= 10:
-                # naive ISO comparison is sufficient for UTC isoformat expiry
-                try:
-                    if str(expires_at) < now_iso:
-                        continue
-                except Exception:
-                    pass
+            if expires_at and _is_expired(expires_at):
+                continue
             # Stamp last use (throttled, best-effort — auth never fails here).
             if _stale_last_used(doc.get("last_used_at"), now_iso):
+                backend_id = doc.get("_backend_id")
                 try:
-                    backend_id = doc.pop("_backend_id", None)
-                    if backend_id is not None:
-                        try:
-                            self._api.delete_record(self.corpus, self.segment, "cosmos", backend_id)
-                        except Exception:
-                            pass
-                    doc["last_used_at"] = now_iso
-                    doc.pop("_backend_id", None)
+                    # M-24: write the stamped copy FIRST, then delete the
+                    # original. A failure between the two must leave the
+                    # token usable (stale timestamp), never deleted.
+                    stamped = {k: v for k, v in doc.items() if k != "_backend_id"}
+                    stamped["last_used_at"] = now_iso
                     self._api.load_segment(
                         self.corpus,
                         self.segment,
                         "cosmos",
-                        records=[{"text": json.dumps(doc)}],
+                        records=[{"text": json.dumps(stamped)}],
                         set_columns=["text"],
                     )
-                except Exception:
+                    doc["last_used_at"] = now_iso
+                    doc.pop("_backend_id", None)
+                    if backend_id is not None:
+                        try:
+                            self._api.delete_record(self.corpus, self.segment, "cosmos", backend_id)
+                        except Exception as exc:
+                            logger.debug("last_used_at: original delete failed (stale copy remains): %s", exc)
+                except Exception as exc:
+                    logger.debug("last_used_at stamp failed, keeping old value: %s", exc)
                     pass
             return {
                 "username": doc.get("username", ""),
@@ -391,18 +429,19 @@ class NebulonDBUserRegistry(UserRegistry):
 
     def create_user(self, username: str) -> Tuple[str, bool]:
         username = (username or "").strip()
-        existing = self._lookup(username)
-        if existing is not None:
-            return existing, False
-        unique_id = _random_user_id()
-        self._api.load_segment(
-            self.corpus,
-            self.segment,
-            "cosmos",
-            records=[{"text": json.dumps({"username": username, "unique_id": unique_id, "auth_required": True})}],
-            set_columns=["text"],
-        )
-        return unique_id, True
+        with _registry_lock:
+            existing = self._lookup(username)
+            if existing is not None:
+                return existing, False
+            unique_id = _random_user_id()
+            self._api.load_segment(
+                self.corpus,
+                self.segment,
+                "cosmos",
+                records=[{"text": json.dumps({"username": username, "unique_id": unique_id, "auth_required": True})}],
+                set_columns=["text"],
+            )
+            return unique_id, True
 
     def resolve(self, username: str) -> str:
         existing = self._lookup((username or "").strip())
@@ -452,13 +491,14 @@ class InMemoryUserRegistry(UserRegistry):
 
     def create_user(self, username: str) -> Tuple[str, bool]:
         username = (username or "").strip()
-        existing = self._users.get(username)
-        if existing is not None:
-            return existing, False
-        unique_id = _random_user_id()
-        self._users[username] = unique_id
-        self._auth_required.add(username)
-        return unique_id, True
+        with _registry_lock:
+            existing = self._users.get(username)
+            if existing is not None:
+                return existing, False
+            unique_id = _random_user_id()
+            self._users[username] = unique_id
+            self._auth_required.add(username)
+            return unique_id, True
 
     def resolve(self, username: str) -> str:
         username = (username or "").strip()
@@ -537,13 +577,8 @@ class InMemoryUserRegistry(UserRegistry):
             return None
         from datetime import datetime, timezone as _tz
 
-        expires_at = doc.get("expires_at")
-        if expires_at:
-            try:
-                if str(expires_at) < datetime.now(_tz.utc).isoformat():
-                    return None
-            except Exception:
-                pass
+        if _is_expired(doc.get("expires_at")):
+            return None
         doc["last_used_at"] = datetime.now(_tz.utc).isoformat()
         return {
             "username": doc.get("username", ""),

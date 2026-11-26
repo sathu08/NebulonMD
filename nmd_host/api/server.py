@@ -248,17 +248,20 @@ def create_app(
             "endpoints are available under /intelligence. "
             "All responses use the StandardResponse envelope "
             "{success, message, data}. Clients identify by username: they "
-            "register explicitly via /user/create_user (which returns the "
-            "opaque user_id) and supply that username on every other route — "
-            "unregistered usernames are rejected (403). There is no password "
-            "and no auth middleware; NebulonDB credentials stay inside "
-            "NebulonMind (never leave the service, never echoed by health, "
-            "metrics, OpenAPI or config). Health, metrics and OpenAPI docs "
-            "are public."
+            "register explicitly via /user/create_user and present a "
+            "per-user token — unregistered usernames are rejected. "
+            "NebulonDB credentials stay inside NebulonMind. Only the "
+            "liveness probe is public; health detail, metrics, LLM status "
+            "and the evaluation dataset require a token, and the API docs "
+            "are disabled in production."
         ),
         version=SERVICE_VERSION,
         openapi_tags=TAGS,
         lifespan=lifespan,
+        # M-16: no interactive docs on a production deployment.
+        docs_url=None if config.env == "production" else "/docs",
+        redoc_url=None if config.env == "production" else "/redoc",
+        openapi_url=None if config.env == "production" else "/openapi.json",
     )
 
     metrics = MetricsRegistry()

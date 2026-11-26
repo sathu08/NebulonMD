@@ -5,9 +5,9 @@ from __future__ import annotations
 import logging
 import os
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 
-from ..helpers import redact_llm_error
+from ..helpers import redact_llm_error, require_service
 from ..schemas import LLMStatusData, LLMStatusEnvelope
 
 logger = logging.getLogger("nmd_host.api.routes.llm")
@@ -26,11 +26,13 @@ router = APIRouter()
     ),
     response_model=LLMStatusEnvelope,
 )
-def llm_status() -> LLMStatusEnvelope:
+def llm_status(request: Request) -> LLMStatusEnvelope:
     from nmd_host.intelligence.providers import provider_from_env
 
     from nmd_host.intelligence.providers import _ensure_llm_env_from_cfg
 
+    # M-16: endpoint/base-URL disclosure requires a token.
+    require_service(request)
     _ensure_llm_env_from_cfg()  # env wins; cfg [llm] fills gaps (key stays .env-only)
     name = os.environ.get("NMD_LLM_PROVIDER", "").strip()
     provider = None

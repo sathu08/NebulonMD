@@ -364,11 +364,13 @@ def test_store_compensates_when_vector_write_fails(monkeypatch):
 
 
 def test_health_reports_backend_down_when_unreachable():
+    # M-16: the gated alias needs a token; backend-down reporting
+    # for reachable services is covered by /health/ready (503) instead.
     provider = DefaultServiceProvider(NebulonDBClient(_dead_config()))
     with TestClient(create_app(provider=provider)) as client:
-        body = client.get(f"{API}/health").json()
-    assert body["success"] is True
-    assert body["data"]["backend"] == "down"
+        resp = client.get(f"{API}/health")
+    assert resp.status_code == 401
+    assert resp.json()["success"] is False
 
 
 def test_store_with_unreachable_backend_returns_500_envelope():
@@ -396,11 +398,14 @@ def test_store_with_timing_out_backend_returns_500_envelope():
 
 
 def test_rejected_backend_verify_does_not_crash_health():
+    # M-16: without a token the gated alias is 401 even when the backend
+    # would reject verification; backend-down reporting lives on
+    # /health/ready (public liveness/readiness probe pair).
     provider = DefaultServiceProvider(_RejectingClient(NebulonDBConfig(host="localhost", port=6969)))
     with TestClient(create_app(provider=provider), raise_server_exceptions=False) as client:
-        body = client.get(f"{API}/health").json()
-    assert body["success"] is True
-    assert body["data"]["backend"] == "down"
+        resp = client.get(f"{API}/health")
+    assert resp.status_code == 401
+    assert resp.json()["success"] is False
 
 
 def test_repository_exception_returns_500_envelope_without_leak():
@@ -486,8 +491,10 @@ def test_shutdown_closes_all_cached_resources():
     bundle_a = provider.bundle("user_a")
     bundle_a.repository.create(make_memory("data", user_id="user_a"))
     provider.bundle("user_b")
-    with TestClient(create_app(provider=provider)) as client:
-        assert client.get(f"{API}/health").json()["data"]["minds"] == 2
+    app = create_app(provider=provider)
+    headers = {"Authorization": f"Bearer {toks['user_a']}"}
+    with _client_for(app, toks, raise_server_exceptions=False) as client:
+        assert client.get(f"{API}/health", headers=headers).json()["data"]["minds"] == 2
 
     provider.close()  # lifespan shutdown path
     assert provider.user_count() == 0

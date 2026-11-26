@@ -33,7 +33,7 @@ def test_expired_temporary_is_forgotten():
     repo.create(expired)
     manager = ForgettingManager(repo)
     assert [m.memory_id for m in manager.find_expired()] == [expired.memory_id]
-    assert manager.cleanup() == 1
+    assert manager.cleanup(user_id="user_001") == 1
     assert repo.get(expired.memory_id) is None
 
 
@@ -43,7 +43,7 @@ def test_permanent_memory_is_protected():
     repo.create(permanent)
     manager = ForgettingManager(repo)
     assert manager.find_expired() == []
-    assert manager.cleanup() == 0
+    assert manager.cleanup(user_id="user_001") == 0
     assert repo.get(permanent.memory_id) is not None
 
 
@@ -53,7 +53,7 @@ def test_old_permanent_is_never_forgotten():
     old.lifecycle.created_at = datetime.now(timezone.utc) - timedelta(days=3650)
     repo.create(old)
     manager = ForgettingManager(repo)
-    assert manager.cleanup() == 0
+    assert manager.cleanup(user_id="user_001") == 0
     assert repo.get(old.memory_id) is not None
 
 
@@ -62,9 +62,9 @@ def test_session_cleanup_only_when_session_ended():
     session = _memory("Continue the database architecture discussion", policy=RetentionPolicy.SESSION)
     repo.create(session)
     manager = ForgettingManager(repo)
-    assert manager.cleanup() == 0  # session still alive
+    assert manager.cleanup(user_id="user_001") == 0  # session still alive
     assert repo.get(session.memory_id) is not None
-    assert manager.cleanup(session_ended=True) == 1
+    assert manager.cleanup(user_id="user_001", session_ended=True) == 1
     assert repo.get(session.memory_id) is None
 
 
@@ -75,7 +75,7 @@ def test_cleanup_mixes_policies_correctly():
     repo.create(expired)
     repo.create(permanent)
     manager = ForgettingManager(repo)
-    assert manager.cleanup() == 1
+    assert manager.cleanup(user_id="user_001") == 1
     assert repo.get(expired.memory_id) is None
     assert repo.get(permanent.memory_id) is not None
 
@@ -86,7 +86,7 @@ def test_archived_memory_is_never_forgotten():
     archived.status = MemoryStatus.ARCHIVED
     repo.create(archived)
     manager = ForgettingManager(repo)
-    assert manager.cleanup() == 0
+    assert manager.cleanup(user_id="user_001") == 0
     assert repo.get(archived.memory_id) is not None
 
 
@@ -116,5 +116,5 @@ def test_low_importance_is_never_a_deletion_reason():
     low.importance.score = 0.05
     repo.create(low)
     manager = ForgettingManager(repo)
-    assert manager.cleanup() == 0
+    assert manager.cleanup(user_id="user_001") == 0
     assert repo.get(low.memory_id) is not None

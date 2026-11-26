@@ -216,7 +216,7 @@ def app_with_llm(monkeypatch):
 
 
 def test_evaluation_dataset_endpoint(app_with_llm):
-    with TestClient(app_with_llm) as client:
+    with TestClient(app_with_llm, headers={"Authorization": f"Bearer {app_with_llm.state._test_token}"}) as client:
         resp = client.get("/api/NebulonMind/evaluation/dataset")
     assert resp.status_code == 200
     body = resp.json()

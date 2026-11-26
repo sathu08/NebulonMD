@@ -219,11 +219,21 @@ async def update_config(request: Request, payload: dict) -> dict:
             updates.append(line)
 
     env_path.write_text("\n".join(env_lines) + "\n", encoding="utf-8")
+    try:
+        # M-12: .env holds backend/LLM secrets — owner-only permissions.
+        os.chmod(env_path, 0o600)
+    except OSError as exc:
+        logger.warning("could not chmod 600 %s: %s", env_path, exc)
     load_dotenv(env_path, override=True)
-    logger.info("Configuration updated in .env: %s", ", ".join(updates))
+    # M-04: never log secret values — names of touched keys only.
+    logger.info(
+        "Configuration updated in .env: %s",
+        ", ".join(u.split("=", 1)[0] for u in updates),
+    )
 
     return {
         "success": True,
         "message": "Configuration updated successfully.",
-        "updated": updates,
+        # M-04: report key names only — never echo secret values back.
+        "updated": [u.split("=", 1)[0] for u in updates],
     }

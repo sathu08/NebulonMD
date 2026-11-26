@@ -11,6 +11,7 @@ changes shape — the monitor only translates + truncates.
 
 from __future__ import annotations
 
+import re
 import time
 import uuid
 from typing import Any, List, Literal
@@ -19,6 +20,36 @@ from pydantic import BaseModel, Field
 
 
 SpanKind = Literal["llm", "retrieval", "tool", "grounding"]
+
+# M-13: secret/PII-shaped patterns are masked before a trace is stored.
+# Conservative allowlist of shapes — over-redaction is safer than a leak.
+_SCRUB_PATTERNS = [
+    # API keys and tokens: sk-..., nmd_..., Bearer ..., xoxb-, ghp_, gsk_
+    (re.compile(r"\bsk-[A-Za-z0-9_-]{8,}"), "[REDACTED_API_KEY]"),
+    (re.compile(r"\bnmd_[A-Za-z0-9_-]{8,}"), "[REDACTED_TOKEN]"),
+    (re.compile(r"(?i)\bbearer\s+[A-Za-z0-9\-._~+/=]{8,}"), "Bearer [REDACTED]"),
+    (re.compile(r"\bxox[bap]-[A-Za-z0-9-]{8,}"), "[REDACTED_TOKEN]"),
+    (re.compile(r"\bghp_[A-Za-z0-9]{8,}"), "[REDACTED_TOKEN]"),
+    (re.compile(r"\bgsk_[A-Za-z0-9]{8,}"), "[REDACTED_TOKEN]"),
+    (re.compile(r"\bAKIA[0-9A-Z]{12,20}"), "[REDACTED_AWS_KEY]"),
+    # password=... / passwd: ... / pwd: ... assignments
+    (re.compile(r"(?i)(password|passwd|pwd)\s*[:=]\s*\S+"), r"\1=[REDACTED]"),
+    # PEM private key blocks
+    (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----"), "[REDACTED_PRIVATE_KEY]"),
+    # email addresses and long digit runs (cards/phones/SSN-shaped)
+    (re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"), "[REDACTED_EMAIL]"),
+    (re.compile(r"\b\d{4}[- ]?\d{4}[- ]?\d{4}[- ]?\d{4}\b"), "[REDACTED_NUMBER]"),
+]
+
+
+def scrub_text_for_storage(text: str) -> str:
+    """Mask secret/PII-shaped substrings (M-13). Never raises."""
+    try:
+        for pattern, replacement in _SCRUB_PATTERNS:
+            text = pattern.sub(replacement, text)
+    except Exception:
+        pass
+    return text
 
 
 class MonitorSpan(BaseModel):
@@ -74,11 +105,12 @@ class MonitorTrace(BaseModel):
 
         Truncates free text to ``max_body_chars`` (redaction contract: raw
         memory bodies are never persisted, only counts + short excerpts).
+        M-13: secrets and PII-like patterns are scrubbed before truncation.
         Never raises on odd shapes — defensive for forward-compat.
         """
 
         def _cut(text: Any) -> str:
-            text = str(text or "")
+            text = scrub_text_for_storage(str(text or ""))
             if max_body_chars > 0 and len(text) > max_body_chars:
                 return text[:max_body_chars] + "…[truncated]"
             return text

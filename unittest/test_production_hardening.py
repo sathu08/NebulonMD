@@ -104,9 +104,11 @@ def test_readiness_200_for_in_memory_provider():
 
 
 def test_compat_health_alias_still_works(down_client):
+    # M-06/M-16: the gated alias needs a token; without one it is 401
+    # whether the backend is up or down (no identity plane to report on).
     resp = down_client.get(f"{API}/health")
-    assert resp.status_code == 200
-    assert resp.json()["data"]["backend"] == "down"
+    assert resp.status_code == 401
+    assert resp.json()["success"] is False
 
 
 # ---------------------------------------------------------------------- #

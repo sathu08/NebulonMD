@@ -265,7 +265,22 @@ class NMDConfig:
 
     def _load_paths(self):
         paths = dict(self._config["paths"])
-        self.NMD_HOME = Path(self._resolve_path(paths, self._config.get("paths", "nmd_home")))
+        configured = Path(self._resolve_path(paths, self._config.get("paths", "nmd_home")))
+        # M-23: a hard-coded home from another machine (e.g. /home/sathya)
+        # must not silently resolve elsewhere. Fall back to the config
+        # file's directory with a warning when it is missing and no
+        # explicit NEBULONMD_HOME override is set.
+        if not configured.exists() and not os.environ.get("NEBULONMD_HOME"):
+            import logging as _logging
+
+            _logging.getLogger("nmd_host.core.config").warning(
+                "Configured nmd_home %s does not exist; falling back to %s. "
+                "Set NEBULONMD_HOME explicitly.",
+                configured,
+                self.config_path.parent,
+            )
+            configured = self.config_path.parent
+        self.NMD_HOME = configured
         self.ENV_FILE = self.NMD_HOME / ".env"
         self.WEB_DIR = WEB_DIR
         self.LOG_DIR = self.NMD_HOME / "logs"

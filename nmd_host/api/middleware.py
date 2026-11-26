@@ -57,7 +57,15 @@ class CorrelationIdMiddleware:
         request_id = None
         for name, value in headers:
             if name.lower() == b"x-request-id":
-                request_id = value.decode("latin-1", "replace")[:128] or None
+                # M-21: latin-1 never fails, but the echo must be valid ASCII.
+                # Non-ASCII / overlong values get a fresh server-generated id
+                # instead of crashing the response (HTTP 500).
+                try:
+                    candidate = value.decode("latin-1", "replace")[:128]
+                    candidate.encode("ascii")
+                    request_id = candidate or None
+                except (UnicodeError, ValueError):
+                    request_id = None
                 break
         request_id = request_id or f"nmd-{int(time.time() * 1000)}-{id(scope):x}"
         token = request_id_var.set(request_id)
@@ -168,6 +176,10 @@ class RateLimitMiddleware:
         host = scope["client"][0]
         return str(host)
 
+    # M-22: bound the per-client bucket map — evict the stalest entries
+    # past this size so distinct-IP scans cannot grow memory unbounded.
+    _MAX_BUCKETS = 10000
+
     def _allow(self, key: str) -> bool:
         tokens, last = self._tokens[key]
         now = time.monotonic()
@@ -177,6 +189,11 @@ class RateLimitMiddleware:
             self._tokens[key] = (tokens, now)
             return False
         self._tokens[key] = (tokens - 1.0, now)
+        if len(self._tokens) > self._MAX_BUCKETS:
+            # Evict stalest ~10% (single pass, amortized).
+            for old_key, (_, old_last) in sorted(self._tokens.items(), key=lambda kv: kv[1][1])[: self._MAX_BUCKETS // 10]:
+                if old_key != key:
+                    self._tokens.pop(old_key, None)
         return True
 
     async def __call__(self, scope, receive, send):
@@ -295,7 +312,9 @@ class AuthMiddleware:
             registry = provider.registry() if provider is not None else None
             verify = getattr(registry, "verify_token", None) if registry else None
             verified = verify(presented) if callable(verify) else None
-        except Exception:
+        except Exception as exc:
+            # M-14: log it; the request still fails closed (401) below.
+            logger.debug("auth middleware verify failed: %s", exc)
             verified = None
         if verified is not None:
             await self.app(scope, receive, send)
