@@ -273,6 +273,49 @@ def save_backend_credentials(username: str, password: str) -> bool:
     return True
 
 
+def audit_users() -> bool:
+    """List registered users with token counts and auth flags (M-07).
+
+    Helps operators find tokenless or legacy accounts. Read-only; needs
+    the backend reachable and ``.env`` backend credentials.
+    Returns True on success.
+    """
+    from nmd_host.api.client import NebulonDBClient
+    from nmd_host.core.config import NebulonDBConfig
+
+    if not backend_credentials_present():
+        _out("Backend credentials missing in .env — run `nebulonmind start` first.")
+        return False
+    if not is_nebulondb_reachable():
+        _out("NebulonDB is not reachable — start it first.")
+        return False
+    try:
+        client = NebulonDBClient(NebulonDBConfig.from_env())
+        from nmd_host.core.registry import NebulonDBUserRegistry
+
+        registry = NebulonDBUserRegistry(client)
+        users = sorted({d.get("username", "") for d in registry._records()} | {
+            d.get("username", "") for d in registry._token_docs()
+        } - {""})
+        if not users:
+            _out("No registered users.")
+            return True
+        _out(f"{'username':<32} {'tokens':<7} auth_required")
+        for name in users:
+            try:
+                live = [d for d in registry._token_docs()
+                        if d.get("username") == name and not d.get("revoked")]
+                flag = registry.auth_required(name)
+            except Exception as exc:
+                _out(f"{name:<32} {'?':<7} lookup failed: {exc}")
+                continue
+            _out(f"{name:<32} {len(live):<7} {flag}")
+        return True
+    except Exception as exc:
+        _out(f"Audit failed: {exc}")
+        return False
+
+
 def issue_cli_token(username: str, name: str = "cli") -> bool:
     """Mint a per-user API token from the server machine and print it once.
 
@@ -509,6 +552,7 @@ __all__ = [
     "stop_server",
     "restart_server",
     "issue_cli_token",
+    "audit_users",
     "is_server_running",
     "is_nebulondb_reachable",
     "ensure_backend_credentials",

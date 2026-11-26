@@ -7,8 +7,12 @@ StandardResponse envelope: ``{success, message, data, ...}``.
 
 from __future__ import annotations
 
+import datetime
+import json
 import logging
+import os
 import time
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import requests
@@ -17,6 +21,32 @@ from ..core.config import NebulonDBConfig
 from .tracing import request_id_var
 
 logger = logging.getLogger("nmd_host.api.client")
+
+
+def _failed_write_log() -> Path:
+    """Path of the failed-write journal (M-11: replay after storage faults)."""
+    home = os.environ.get("NEBULONMD_HOME", os.getcwd())
+    log_dir = Path(home) / "logs"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    return log_dir / "failed_writes.jsonl"
+
+
+def _record_failed_write(op: str, corpus: str, segment: str, ndb_type: str, count: int, error: str) -> None:
+    """Append one JSONL line per failed write batch (best-effort, never raises)."""
+    try:
+        entry = {
+            "ts": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            "op": op,
+            "corpus": corpus,
+            "segment": segment,
+            "ndb_type": ndb_type,
+            "records": count,
+            "error": str(error)[:500],
+        }
+        with _failed_write_log().open("a", encoding="utf-8") as f:
+            f.write(json.dumps(entry) + "\n")
+    except Exception:
+        pass
 
 
 class NebulonDBError(RuntimeError):
@@ -332,7 +362,13 @@ class NebulonDBClient:
         if metadata is not None:
             payload["metadata"] = metadata
         logger.debug(f"load_segment payload: {payload}")
-        return self._request("POST", "/segment/load_segment", payload)
+        try:
+            return self._request("POST", "/segment/load_segment", payload)
+        except Exception as exc:
+            # M-11: journal failed writes for replay; the caller still sees
+            # the error (surfaced, never swallowed).
+            _record_failed_write("load_segment", corpus, segment, ndb_type, len(records or []), exc)
+            raise
 
     def get_data(
         self,

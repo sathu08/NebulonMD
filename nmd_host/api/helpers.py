@@ -301,14 +301,31 @@ def require_service(request, require: str | None = None, explicit_scope: bool = 
     """
     presented = _presented_token(request)
     provider = getattr(request.app.state, "provider", None)
-    registry = provider.registry() if provider is not None and hasattr(provider, "registry") else None
+    try:
+        registry = provider.registry() if provider is not None and hasattr(provider, "registry") else None
+    except Exception as exc:
+        # M-06: identity-store failure must fail closed, never open.
+        logger.error("service identity registry unavailable: %s", exc)
+        raise HTTPException(
+            status_code=503,
+            detail="identity service unavailable",
+            headers={"WWW-Authenticate": "Bearer"},
+        ) from exc
     verified = None
+    identity_error = False
     if presented and registry is not None and hasattr(registry, "verify_token"):
         try:
             verified = registry.verify_token(presented)
         except Exception as exc:
             logger.error("service token verification failed: %s", exc)
+            identity_error = True
             verified = None
+    if identity_error:
+        raise HTTPException(
+            status_code=503,
+            detail="identity service unavailable",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
     if verified is None:
         raise HTTPException(
             status_code=401,

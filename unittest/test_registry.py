@@ -272,14 +272,15 @@ def test_create_user_endpoint_strip_and_validate(client):
 
 
 def test_setup_endpoint_activates_registered_user(client):
-    created = client.post(USER_URL, json={"username": "alice"}).json()["data"]
+    token = client.post(USER_URL, json={"username": "alice"}).json()["data"]["token"]
+    headers = {"Authorization": f"Bearer {token}"}
     # setup is a POST twin of resolve and never creates
-    resp = client.post(SETUP_URL, json={"username": "alice"})
+    resp = client.post(SETUP_URL, json={"username": "alice"}, headers=headers)
     assert resp.status_code == 200
     body = resp.json()
     assert body["success"] is True
     assert body["data"]["username"] == "alice"
-    assert body["data"]["user_id"] == created["user_id"]
+    assert body["data"]["user_id"] == client.post(USER_URL, json={"username": "alice"}, headers=headers).json()["data"]["user_id"]
     assert body["data"]["created"] is False
 
 
@@ -288,7 +289,7 @@ def test_setup_endpoint_rejects_unregistered(client, provider):
     assert resp.status_code == 404
     body = resp.json()
     assert body["success"] is False
-    assert "not registered" in body["message"]
+    assert body["message"] == "not found"
     # no auto-register side effect
     assert "ghost" not in provider.registry().users
 
@@ -299,11 +300,12 @@ def test_setup_endpoint_validates_username(client):
 
 
 def test_resolve_endpoint_returns_stored_user_id(client):
-    created = client.post(USER_URL, json={"username": "alice"}).json()["data"]
-    resp = client.get(RESOLVE_URL, params={"username": "alice"})
+    token = client.post(USER_URL, json={"username": "alice"}).json()["data"]["token"]
+    headers = {"Authorization": f"Bearer {token}"}
+    resp = client.get(RESOLVE_URL, params={"username": "alice"}, headers=headers)
     assert resp.status_code == 200
     data = resp.json()["data"]
-    assert data["user_id"] == created["user_id"]
+    assert data["user_id"] == client.post(USER_URL, json={"username": "alice"}, headers=headers).json()["data"]["user_id"]
     assert data["created"] is False
 
 

@@ -137,7 +137,7 @@ class ServiceConfig:
             max_body_bytes=_env_int("NMD_API_MAX_BODY_BYTES", 1_048_576),
             max_top_k=_env_int("NMD_API_MAX_TOP_K", 50),
             max_context_characters=_env_int("NMD_API_MAX_CONTEXT_CHARACTERS", 100_000),
-            rate_limit_per_minute=_env_int("NMD_API_RATE_LIMIT_PER_MINUTE", 0),
+            rate_limit_per_minute=_env_int("NMD_API_RATE_LIMIT_PER_MINUTE", 60),
             backend_retries=_env_int("NMD_API_BACKEND_RETRIES", 2),
             allow_plaintext_http=_env_bool("NMD_API_ALLOW_PLAINTEXT_HTTP"),
             expected_backend_version=os.environ.get("NMD_EXPECTED_BACKEND_VERSION", "").strip(),

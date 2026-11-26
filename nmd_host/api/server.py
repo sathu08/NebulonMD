@@ -36,6 +36,7 @@ from fastapi.staticfiles import StaticFiles
 from ..core.config import (
     NebulonDBConfig,
     ServiceConfig,
+    validate_backend_credentials,
     validate_production_config,
 )
 from nmd_host.utils.constants import (
@@ -169,6 +170,11 @@ def create_app(
     if problems:
         details = "; ".join(problems)
         raise RuntimeError(f"invalid production configuration (NMD_ENV=production): {details}")
+    # M-10: sample credentials are refused in every environment, not just
+    # production — otherwise a dev deployment silently runs on public creds.
+    sample_problems = validate_backend_credentials(NebulonDBConfig.from_env())
+    if sample_problems:
+        raise RuntimeError(f"invalid backend credentials (refusing to boot): {'; '.join(sample_problems)}")
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):

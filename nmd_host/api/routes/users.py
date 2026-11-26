@@ -26,6 +26,12 @@ from ..schemas import (
 
 logger = logging.getLogger("nmd_host.api.routes.users")
 
+
+def _not_found() -> HTTPException:
+    # M-09: identical response for unknown names, bad tokens and
+    # cross-user lookups — never confirm or deny a username's existence.
+    return HTTPException(status_code=404, detail="not found")
+
 router = APIRouter()
 
 
@@ -195,12 +201,10 @@ def resolve_user(
 ) -> UserEnvelope:
     provider = request.app.state.provider
     try:
+        bundle_for(provider, username, request)
         user_id = provider.registry().resolve(username)
-    except UserNotFoundError:
-        raise HTTPException(
-            status_code=404,
-            detail=f"user {username!r} not registered; call /user/create_user",
-        ) from None
+    except (HTTPException, UserNotFoundError):
+        raise _not_found() from None
     return UserEnvelope(
         message=f"user {username!r} resolved",
         data=UserData(username=username, user_id=user_id, created=False),
@@ -228,12 +232,10 @@ def setup_user(
     username = body.username
     provider = request.app.state.provider
     try:
+        bundle_for(provider, username, request)
         user_id = provider.registry().resolve(username)
-    except UserNotFoundError:
-        raise HTTPException(
-            status_code=404,
-            detail=f"user {username!r} not registered; call /user/create_user",
-        ) from None
+    except (HTTPException, UserNotFoundError):
+        raise _not_found() from None
     return UserEnvelope(
         message=f"user {username!r} active",
         data=UserData(username=username, user_id=user_id, created=False),

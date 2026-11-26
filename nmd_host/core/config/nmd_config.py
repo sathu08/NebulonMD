@@ -312,7 +312,7 @@ class NMDConfig:
         )
         self.NMD_API_MAX_BODY_BYTES = self._getint("server", "NMD_API_MAX_BODY_BYTES", 1_048_576)
         self.NMD_API_BACKEND_RETRIES = self._getint("server", "NMD_API_BACKEND_RETRIES", 2)
-        self.NMD_API_RATE_LIMIT_PER_MINUTE = self._getint("server", "NMD_API_RATE_LIMIT_PER_MINUTE", 0)
+        self.NMD_API_RATE_LIMIT_PER_MINUTE = self._getint("server", "NMD_API_RATE_LIMIT_PER_MINUTE", 60)
         self.NMD_API_MAX_TOP_K = self._getint("server", "NMD_API_MAX_TOP_K", 50)
         self.NMD_API_MAX_CONTEXT_CHARACTERS = self._getint("server", "NMD_API_MAX_CONTEXT_CHARACTERS", 100_000)
         self.NMD_API_CORS_ORIGINS = self._config.get("server", "NMD_API_CORS_ORIGINS", fallback="")

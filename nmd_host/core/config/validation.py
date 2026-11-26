@@ -6,13 +6,30 @@ from collections.abc import Sequence
 
 from .models import NebulonDBConfig, ServiceConfig
 
-__all__ = ["validate_production_config"]
+__all__ = ["validate_backend_credentials", "validate_production_config"]
 
 
 # Credentials baked into the sample ``.env`` for local development. These are
-# rejected outright in production (see ``validate_production_config``) — never
-# a valid production defaults pair.
+# rejected outright everywhere (see ``validate_backend_credentials``) — never
+# valid credentials in any environment.
 _SAMPLE_DEV_CREDENTIALS = (("nmd_user_01", "nmd_user_01"),)
+
+
+def _sample_credential_problem(backend: NebulonDBConfig | None) -> str | None:
+    """Reject the shipped sample backend credentials in every environment."""
+    if backend is not None and (backend.username, backend.password) in _SAMPLE_DEV_CREDENTIALS:
+        return "sample NEBULONDB_* credentials (nmd_user_01/nmd_user_01) are not allowed in any environment"
+    return None
+
+
+def validate_backend_credentials(backend: NebulonDBConfig | None) -> Sequence[str]:
+    """Env-independent backend credential check (M-10).
+
+    Sample credentials are refused everywhere, not just production —
+    otherwise a non-production deployment silently runs with public creds.
+    """
+    problem = _sample_credential_problem(backend)
+    return [problem] if problem else []
 
 
 def validate_production_config(
@@ -42,8 +59,9 @@ def validate_production_config(
     if backend is not None:
         if not backend.username or not backend.password:
             problems.append("NEBULONDB_USERNAME and NEBULONDB_PASSWORD must be set")
-        if (backend.username, backend.password) in _SAMPLE_DEV_CREDENTIALS:
-            problems.append("sample NEBULONDB_* credentials (nmd_user_01/nmd_user_01) are not allowed in production")
+        sample = _sample_credential_problem(backend)
+        if sample is not None:
+            problems.append(sample.replace("in any environment", "in production"))
         if backend.scheme != "https" and not service.allow_plaintext_http:
             problems.append(
                 "NDB_API_SCHEME (or legacy NEBULONDB_API_SCHEME) must be https "

@@ -285,12 +285,12 @@ Work through the phases in order. Tick items as they are completed.
 - [x] Give new tokens least-privilege default scopes (M-01). Done 2026-11-24: entry tokens carry read/write/agent/admin-tokens (self-service incl. own token + console config), never full-access and never `admin:db`.
 
 ### Phase 2: Fail-closed behavior and storage (days to weeks)
-- [ ] Fail closed on identity-store errors (M-06).
-- [ ] Find and fix accounts that have no token (M-07).
-- [ ] Make revocation atomic and verified (M-08).
-- [ ] Require a token for `resolve` and `setup`, and return identical responses for known and unknown names (M-09).
-- [ ] Change the defaults to production-safe values, and reject sample credentials everywhere (M-10).
-- [ ] Fix NebulonDB F-08 and F-10 first, then add retry and failure reporting on the Mind side (M-11).
+- [x] Fail closed on identity-store errors (M-06). Done 2026-11-24: `bundle_for`/`require_service` return 503 on registry/verify failures; covered by updated tests.
+- [x] Find and fix accounts that have no token (M-07). Done 2026-11-24: new accounts always require auth; `nebulonmind audit-users` lists token counts + flags for cleanup.
+- [x] Make revocation atomic and verified (M-08). Done 2026-11-24: write-revoked-copy-first, verify neutralizes stale copies, loud failure if the write fails.
+- [x] Require a token for `resolve` and `setup`, and return identical responses for known and unknown names (M-09). Done 2026-11-24: uniform 404, no username echo.
+- [x] Change the defaults to production-safe values, and reject sample credentials everywhere (M-10). Done 2026-11-24: localhost bind + rate limit 60 shipped; sample backend creds refused in all envs.
+- [x] Fix NebulonDB F-08 and F-10 first, then add retry and failure reporting on the Mind side (M-11). Done 2026-11-24: DB side fixed + verified; Mind search retries on; failed writes journaled to `logs/failed_writes.jsonl` for replay.
 
 ### Phase 3: Hygiene and privacy (weeks)
 - [ ] Set secret file permissions to 600, and keep secrets out of the config file (M-12).

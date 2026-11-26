@@ -43,7 +43,7 @@ from .env import (
 from .models import NebulonDBConfig, ServiceConfig
 from .nmd_config import NMDConfig
 from .settings import SETTINGS_GROUPS, WEB_DIR, _coerce_typed
-from .validation import validate_production_config
+from .validation import validate_backend_credentials, validate_production_config
 
 __all__ = [
     "NMDConfig",
@@ -52,6 +52,7 @@ __all__ = [
     "SETTINGS_GROUPS",
     "WEB_DIR",
     "load_dotenv",
+    "validate_backend_credentials",
     "validate_production_config",
     "_SECRET_KEYS",
     "_coerce_typed",

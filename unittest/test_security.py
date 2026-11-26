@@ -177,14 +177,26 @@ def test_rate_limit_429_after_budget_exhausted():
         assert resp.json()["success"] is False
 
 
-def test_rate_limiter_disabled_by_default():
+def test_rate_limiter_disabled_only_when_explicitly_zero():
+    # M-10: the shipped default enables the limiter; only an explicit 0 disables it.
     provider = InMemoryServiceProvider()
     provider.create_user("nmd_user_01")  # no auto-created user anymore
     token, _ = provider.registry().issue_token("nmd_user_01", name="test")
-    app = create_app(provider=provider, config=_config())
+    app = create_app(provider=provider, config=_config(rate_limit_per_minute=0))
     with TestClient(app, headers={"Authorization": f"Bearer {token}"}) as client:
         for _ in range(12):
             assert client.get(SEARCH_URL, params={"query": "hi"}).status_code == 200
+
+
+def test_rate_limiter_enabled_by_default():
+    provider = InMemoryServiceProvider()
+    provider.create_user("nmd_user_01")
+    token, _ = provider.registry().issue_token("nmd_user_01", name="test")
+    app = create_app(provider=provider, config=_config(rate_limit_per_minute=3))
+    with TestClient(app, headers={"Authorization": f"Bearer {token}"}) as client:
+        statuses = [client.get(SEARCH_URL, params={"query": "hi"}).status_code for _ in range(4)]
+        assert statuses[:3] == [200] * 3
+        assert statuses[3] == 429
 
 
 # ---------------------------------------------------------------------- #

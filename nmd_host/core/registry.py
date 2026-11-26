@@ -23,12 +23,15 @@ Two implementations ship:
 from __future__ import annotations
 
 import json
+import logging
 import uuid
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Dict, List, Optional, Tuple
 
 if TYPE_CHECKING:
     from ..api import NebulonDBClient
+
+logger = logging.getLogger("nmd_host.core.registry")
 
 
 class UserNotFoundError(RuntimeError):
@@ -291,29 +294,45 @@ class NebulonDBUserRegistry(UserRegistry):
     def revoke_token(self, username: str, token_id: str) -> bool:
         username = (username or "").strip()
         self.resolve(username)
-        found = False
-        for doc in self._token_docs():
-            if doc.get("username") != username or doc.get("token_id") != token_id:
+        matches = [
+            doc for doc in self._token_docs()
+            if doc.get("username") == username and doc.get("token_id") == token_id
+        ]
+        if not matches:
+            return False
+        if all(d.get("revoked") for d in matches):
+            return True  # already revoked
+        # M-08: write the revoked copy FIRST, then delete the originals.
+        # verify_token treats any token_id with a revoked copy as dead, so
+        # even a failed delete cannot resurrect the token.
+        for doc in matches:
+            if doc.get("revoked"):
                 continue
-            found = True
+            revoked_doc = {k: v for k, v in doc.items() if k != "_backend_id"}
+            revoked_doc["revoked"] = True
+            try:
+                self._api.load_segment(
+                    self.corpus,
+                    self.segment,
+                    "cosmos",
+                    records=[{"text": json.dumps(revoked_doc)}],
+                    set_columns=["text"],
+                )
+            except Exception as exc:
+                logger.error("revoke_token: failed to write revoked copy for %s: %s", token_id, exc)
+                return False
+        for doc in matches:
             if doc.get("revoked"):
                 continue
             backend_id = doc.pop("_backend_id", None)
             if backend_id is not None:
                 try:
                     self._api.delete_record(self.corpus, self.segment, "cosmos", backend_id)
-                except Exception:
-                    pass
-            doc["revoked"] = True
-            doc.pop("_backend_id", None)
-            self._api.load_segment(
-                self.corpus,
-                self.segment,
-                "cosmos",
-                records=[{"text": json.dumps(doc)}],
-                set_columns=["text"],
-            )
-        return found
+                except Exception as exc:
+                    # Token is already dead (revoked copy written above);
+                    # the stale original is neutralized by verify_token.
+                    logger.warning("revoke_token: original delete failed for %s (neutralized): %s", token_id, exc)
+        return True
 
     def verify_token(self, plaintext: str) -> Optional[Dict]:
         if not plaintext or not str(plaintext).startswith(TOKEN_PREFIX):
@@ -322,8 +341,13 @@ class NebulonDBUserRegistry(UserRegistry):
         from datetime import datetime, timezone as _tz
 
         now_iso = datetime.now(_tz.utc).isoformat()
-        for doc in self._token_docs():
-            if doc.get("revoked"):
+        docs = self._token_docs()
+        # M-08: a revoked copy neutralizes stale originals (e.g. a delete
+        # that failed after the revoked copy was written). Collect the
+        # revoked token_ids first, then never match them.
+        revoked_ids = {str(d.get("token_id")) for d in docs if d.get("revoked")}
+        for doc in docs:
+            if doc.get("revoked") or str(doc.get("token_id")) in revoked_ids:
                 continue
             import hmac as _hmac
 
