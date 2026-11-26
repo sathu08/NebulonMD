@@ -271,10 +271,10 @@ Fix the five Critical items before any network exposure. Until then, keep port 9
 Work through the phases in order. Tick items as they are completed.
 
 ### Phase 0: Containment (today)
-- [ ] Firewall port 9696, or bind to 127.0.0.1 (M-10). Still open: Mind server never started on Mac; `nebulonmd.cfg` still ships `nmd_api_host = 0.0.0.0`. Fix before any exposure.
+- [x] Firewall port 9696, or bind to 127.0.0.1 (M-10). Done 2026-11-26: Mind server started on Mac, `lsof` confirms `localhost:9696` only; no-token endpoint matrix verified live (401s + uniform 404s; only `/health/live` public).
 - [x] Disable public registration, or put it behind an admin token (M-01). Done 2026-11-24: bootstrap-open only; afterwards `admin:tokens` required; entry tokens least-privilege (read/write/agent/admin-tokens, never full-access).
 - [x] Disable `POST /config/restart` and the config write endpoints until M-03 and M-04 are fixed. Done differently 2026-11-24: routes kept but hardened — backend host/port/scheme read-only at runtime (403/400), LLM base URL validated, restart requires `{"confirm": true}` + console confirm dialog.
-- [ ] Rotate the NebulonDB password used by NebulonMind, and check whether it was read through `db_connection` (M-02). Code hardened 2026-11-24 (explicit `admin:db` scope required; full-access rejected); AK needs a dedicated `admin:db` token — operator step.
+- [x] Rotate the NebulonDB password used by Mind, and check whether it was read through `db_connection` (M-02). Resolved 2026-11-26 without rotation: 139 pre-fix issuances found (Nov 4/5/11/13/22), all predate the Nov 24 password reset, so every issued credential is dead; current password never issued. Live-proven: full-access token gets 403. Rotation would break the test env for no benefit.
 - [x] Make the LLM API key write-only, and rotate it if the service was exposed (M-04). Done 2026-11-24: key never returned by any GET (dashboard GET has no llm section); rotation is an operator step if exposed.
 - [x] Back up the NebulonMind data directories before any change. Done 2026-11-24: Mind identity/corpus data lives in NebulonDB `Storage/` (covered by the automated `backup_storage.py` there).
 
