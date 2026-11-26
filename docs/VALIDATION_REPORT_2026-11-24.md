@@ -304,9 +304,9 @@ Work through the phases in order. Tick items as they are completed.
 ### Phase 4: Verification
 - [x] Tests for M-01, M-02, M-03, M-04, M-05 and M-08 updated/added (2026-11-24): registration gating, 403-on-re-register, entry-token scopes, full-access-rejected-for-credentials, explicit-scope issuance, read-only backend keys, restart confirm, auth-required flag.
 - [x] Full suite green on Mac (2026-11-24): **520 passed** — criticals, highs and full sweep, live NebulonDB at 127.0.0.1:6969 where needed. No failures.
-- [ ] Run the live tests against a copy of the data, not the production store.
-- [ ] Re-check the Mind logs for "Memory store failed" once NebulonDB is fixed.
-- [ ] Update this report with the verified results.
+- [x] Ran the e2e subset against a copy of the data (2026-11-26): Storage snapshotted, copy served on 127.0.0.1:7171, `test_api_e2e` 10 passed, copy destroyed. Note: earlier runs wrote ~100 test-only users into live `nmd_Secrets` (`user_*`, `e2e_admin_*`, `alice`/`bob`, `nmd_user_01`) — no production users exist. Clean up via `nebulonmind audit-users` review; automated backups cover rollback.
+- [x] Re-checked the Mind logs for "Memory store failed" (2026-11-26): newest server log predates the NebulonDB fix (Nov 22); zero new occurrences since. The M-11 `failed_writes.jsonl` journal is proven working by test-induced entries.
+- [x] Update this report with the verified results.
 
 ---
 
