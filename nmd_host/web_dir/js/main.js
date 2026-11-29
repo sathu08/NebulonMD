@@ -163,6 +163,10 @@ const COMMANDS = [{
                 try { sessionStorage.setItem('nmd_tab_' + kind, value); } catch (_) { /* private mode */ }
                 try { localStorage.setItem('nmd_' + kind, value); } catch (_) { /* storage unavailable */ }
             }
+            // Saved default only (new tabs + reloads). Never touches this tab's active identity.
+            function idSetDefault(kind, value) {
+                try { localStorage.setItem('nmd_' + kind, value); } catch (_) { /* storage unavailable */ }
+            }
             let currentUser = idGet('user');
             let authToken = idGet('token');
             let chatHistory = [];
@@ -879,16 +883,23 @@ const COMMANDS = [{
                 const ts = document.createElement('span');
                 ts.className = 'message-text warning-text';
                 ts.textContent = (opts.heading || ('🔑 API token for `' + username + '` — shown once, never stored server-side.')) +
-                    ' Dismissing hides this card only; you stay logged in.';
+                    ' Nothing has switched yet — Dismiss keeps you as you were; Continue switches this tab.';
                 title.appendChild(ps);
                 title.appendChild(ts);
                 card.appendChild(title);
                 const row = document.createElement('div');
                 row.className = 'message-line token-card-row';
-                const code = document.createElement('code');
-                code.className = 'token-value';
-                code.textContent = token;
-                row.appendChild(code);
+                if (opts.plainText) {
+                    const info = document.createElement('span');
+                    info.className = 'message-text';
+                    info.textContent = token;
+                    row.appendChild(info);
+                } else {
+                    const code = document.createElement('code');
+                    code.className = 'token-value';
+                    code.textContent = token;
+                    row.appendChild(code);
+                }
                 const copyBtn = document.createElement('button');
                 copyBtn.textContent = 'Copy';
                 copyBtn.onclick = () => {
@@ -905,7 +916,13 @@ const COMMANDS = [{
                         document.body.removeChild(ta);
                     }
                 };
-                row.appendChild(copyBtn);
+                if (!opts.plainText) { row.appendChild(copyBtn); }
+                if (typeof opts.onContinue === 'function') {
+                    const contBtn = document.createElement('button');
+                    contBtn.textContent = 'Continue as ' + username + ' here';
+                    contBtn.onclick = () => { card.remove(); opts.onContinue(); };
+                    row.appendChild(contBtn);
+                }
                 if (opts.newTabLink !== false) {
                     const cont = document.createElement('a');
                     cont.textContent = 'Continue as ' + username + ' in a new tab →';
@@ -931,28 +948,34 @@ const COMMANDS = [{
                     return;
                 }
                 // NOTE: handleCommand() already echoed input — do not echo again.
-                // Stays on this page: no auto reset/navigation (the card below
-                // carries the next step).
+                // Deferred switch: nothing changes until the user picks
+                // Continue (this tab) or the new-tab link. Dismissing keeps
+                // the previous identity — no silent auto-login.
+                const prevUser = currentUser, prevToken = authToken;
                 apiPost('/user/create_user', { username: name })
                     .then(body => {
                         const d = body.data || {};
-                        currentUser = d.username || name;
-                        idSet('user', currentUser);
-                        if (d.token) {
-                            authToken = d.token;
-                            idSet('token', authToken);
-                        }
+                        const newUser = d.username || name;
+                        // Save immediately so the one-time token can never be
+                        // lost — as the *default* only. This tab stays put.
+                        idSetDefault('user', newUser);
+                        if (d.token) { idSetDefault('token', d.token); }
+                        const go = () => {
+                            currentUser = newUser;
+                            idSet('user', currentUser);
+                            if (d.token) { authToken = d.token; idSet('token', authToken); }
+                            resetChatContext();
+                            loadChatsFromServer();
+                            refreshApiBadge();
+                        };
                         addMessage('success',
-                            `User \`${currentUser}\` ${d.created ? 'created' : 'already existed'} ` +
-                            `(user_id ${d.user_id}). This tab now chats as \`${currentUser}\`; other tabs are unaffected.`,
+                            `User \`${newUser}\` ${d.created ? 'created' : 'already existed'} ` +
+                            `(user_id ${d.user_id}). This tab is still \`${prevUser || '(logged out)'}\` until you continue.`,
                             'success');
                         if (d.token) {
-                            showTokenCard(currentUser, d.token, {});
+                            showTokenCard(newUser, d.token, { onContinue: go });
                         } else if (!d.created) {
-                            addMessage('system',
-                                'No new token issued. If chat says "authentication required", ' +
-                                'paste your token: /token <paste-token> — or re-show the saved one with /mytoken.',
-                                'system');
+                            showTokenCard(newUser, 'No new token issued for an existing user. Continue as ' + newUser + ' (paste a token first with /token if prompted), or open them in a new tab.', { plainText: true, onContinue: go });
                         }
                         refreshApiBadge();
                     })
