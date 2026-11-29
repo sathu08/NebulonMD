@@ -38,3 +38,6 @@ build/
 # Generated artifacts
 # ===============================
 evaluation_reports/
+
+# macOS Finder metadata (auto-created when browsing folders; never commit)
+.DS_Store
