@@ -301,6 +301,11 @@ Work through the phases in order. Tick items as they are completed.
 - [x] Add provenance and confirmation controls for memory writes (M-17). Done 2026-11-24: provenance already stored; added instruction-pattern filter refusing auto-store (explicit user confirm path instead).
 - [x] Work through the Low items (M-18 to M-24). Done 2026-11-24: cleanup requires user_id; registration locked; parsed expiry compare; ASCII-safe request IDs; bounded rate buckets; portable home fallback; write-first last_used_at.
 
+### Console token UX + per-tab identity (2026-11-29)
+- Sticky token card with Copy button + new-tab continue link; `/create` no longer auto-resets the page.
+- `/mytoken` re-displays the saved token; 401 prompts once for the key and retries.
+- Per-tab identity via sessionStorage (shared localStorage stays the new-tab default); tokens never placed in URLs.
+
 ### Phase 4: Verification
 - [x] Tests for M-01, M-02, M-03, M-04, M-05 and M-08 updated/added (2026-11-24): registration gating, 403-on-re-register, entry-token scopes, full-access-rejected-for-credentials, explicit-scope issuance, read-only backend keys, restart confirm, auth-required flag.
 - [x] Full suite green on Mac (2026-11-24): **520 passed** — criticals, highs and full sweep, live NebulonDB at 127.0.0.1:6969 where needed. No failures.

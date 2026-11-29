@@ -37,6 +37,11 @@ const COMMANDS = [{
                 shortcut: 'k',
                 action: (args) => setToken(args)
             }, {
+                name: '/mytoken',
+                icon: '🔐',
+                desc: 'Re-show this browser’s saved token with a Copy button',
+                action: () => showMyToken()
+            }, {
                 name: '/tokens',
                 icon: '📇',
                 desc: 'List your API tokens (never shows secrets)',
@@ -144,8 +149,22 @@ const COMMANDS = [{
 
             // ============ NEBULONMIND API ============
             const API_BASE = window.location.origin + '/api/NebulonMind';
-            let currentUser = localStorage.getItem('nmd_user') || null;
-            let authToken = localStorage.getItem('nmd_token') || null;
+            // Per-tab identity: this tab's session value wins; the saved
+            // localStorage value is the default for new tabs and reloads.
+            // Switching users in one tab no longer hijacks other tabs.
+            function idGet(kind) {
+                try {
+                    return sessionStorage.getItem('nmd_tab_' + kind) || localStorage.getItem('nmd_' + kind) || null;
+                } catch (_) {
+                    try { return localStorage.getItem('nmd_' + kind) || null; } catch (_2) { return null; }
+                }
+            }
+            function idSet(kind, value) {
+                try { sessionStorage.setItem('nmd_tab_' + kind, value); } catch (_) { /* private mode */ }
+                try { localStorage.setItem('nmd_' + kind, value); } catch (_) { /* storage unavailable */ }
+            }
+            let currentUser = idGet('user');
+            let authToken = idGet('token');
             let chatHistory = [];
             let currentChatId = null;
             let savedChats = loadSavedChats();
@@ -343,8 +362,20 @@ const COMMANDS = [{
                 renderChatHistory();
             }
 
+            // Prompt once for the API key on 401, then retry once.
+            // The key is stored per-tab (session) + as the browser default.
+            async function promptForApiKey() {
+                let key = "";
+                try {
+                    key = window.prompt("API key required (server NAK_SERVE_API_KEY / Mind token). Paste it:", "") || "";
+                } catch (_) { key = ""; }
+                key = (key || "").trim();
+                if (key) { authToken = key; idSet('token', key); }
+                return key;
+            }
+
             async function apiRequest(method, path, options = {}) {
-                const { body, params } = options;
+                const { body, params, _retried } = options;
                 let url = API_BASE + path;
                 const qs = new URLSearchParams();
                 if (params) {
@@ -369,6 +400,14 @@ const COMMANDS = [{
                 } catch (_) { /* headers unavailable */ }
                 let json = null;
                 try { json = await resp.json(); } catch (_) { /* non-JSON response */ }
+                if (resp.status === 401 && !_retried && !(options.headers || {}).Authorization) {
+                    // No (working) token was sent — ask once, then retry once.
+                    // Any stored token already rode along above, so this
+                    // 401 means it is missing or rejected.
+                    if (await promptForApiKey()) {
+                        return apiRequest(method, path, Object.assign({}, options, { _retried: true }));
+                    }
+                }
                 if (!resp.ok || (json && json.success === false)) {
                     const detail = (json && (json.message || json.detail)) || `HTTP ${resp.status}`;
                     throw new Error(detail);
@@ -380,7 +419,7 @@ const COMMANDS = [{
 
             // ============ INITIALIZATION ============
             function resolveDefaultUser() {
-                const saved = localStorage.getItem('nmd_user');
+                const saved = idGet('user');
                 if (saved) { currentUser = saved; return Promise.resolve(); }
                 return apiGet('/config/cfg').then(body => {
                     const groups = (body.data && body.data.groups) || [];
@@ -393,7 +432,7 @@ const COMMANDS = [{
                     // No hardcoded default user: without a saved user the
                     // welcome message guides to /create (which also saves
                     // the entry token).
-                    if (currentUser) localStorage.setItem('nmd_user', currentUser);
+                    if (currentUser) idSet('user', currentUser);
                 });
             }
 
@@ -825,6 +864,64 @@ const COMMANDS = [{
                 return !!name && !name.startsWith('/');
             }
 
+            // Sticky token card: full token + Copy + new-tab link + Dismiss.
+            // Stays until dismissed (never auto-navigates); dismissing only
+            // hides the card — it does NOT log out (identity is already saved).
+            function showTokenCard(username, token, opts) {
+                opts = opts || {};
+                const card = document.createElement('div');
+                card.className = 'message token-card';
+                const title = document.createElement('div');
+                title.className = 'message-line';
+                const ps = document.createElement('span');
+                ps.className = 'message-prompt warning-prompt';
+                ps.textContent = '⚠';
+                const ts = document.createElement('span');
+                ts.className = 'message-text warning-text';
+                ts.textContent = (opts.heading || ('🔑 API token for `' + username + '` — shown once, never stored server-side.')) +
+                    ' Dismissing hides this card only; you stay logged in.';
+                title.appendChild(ps);
+                title.appendChild(ts);
+                card.appendChild(title);
+                const row = document.createElement('div');
+                row.className = 'message-line token-card-row';
+                const code = document.createElement('code');
+                code.className = 'token-value';
+                code.textContent = token;
+                row.appendChild(code);
+                const copyBtn = document.createElement('button');
+                copyBtn.textContent = 'Copy';
+                copyBtn.onclick = () => {
+                    const done = () => { copyBtn.textContent = 'Copied ✓'; };
+                    if (navigator.clipboard && navigator.clipboard.writeText) {
+                        navigator.clipboard.writeText(token).then(done, () => fallbackCopy());
+                    } else { fallbackCopy(); }
+                    function fallbackCopy() {
+                        const ta = document.createElement('textarea');
+                        ta.value = token;
+                        document.body.appendChild(ta);
+                        ta.select();
+                        try { document.execCommand('copy'); done(); } catch (_) { /* manual copy */ }
+                        document.body.removeChild(ta);
+                    }
+                };
+                row.appendChild(copyBtn);
+                const cont = document.createElement('a');
+                cont.textContent = 'Continue as ' + username + ' in a new tab →';
+                cont.href = window.location.pathname;
+                cont.target = '_blank';
+                cont.rel = 'noopener';
+                cont.className = 'token-card-link';
+                row.appendChild(cont);
+                const dismiss = document.createElement('button');
+                dismiss.textContent = 'Dismiss';
+                dismiss.onclick = () => { card.remove(); };
+                row.appendChild(dismiss);
+                card.appendChild(row);
+                messageArea.appendChild(card);
+                scrollToBottom();
+            }
+
             function createUser(args) {
                 const name = (args || '').trim();
                 if (!validUsername(name)) {
@@ -832,34 +929,45 @@ const COMMANDS = [{
                     return;
                 }
                 // NOTE: handleCommand() already echoed input — do not echo again.
+                // Stays on this page: no auto reset/navigation (the card below
+                // carries the next step).
                 apiPost('/user/create_user', { username: name })
                     .then(body => {
                         const d = body.data || {};
                         currentUser = d.username || name;
-                        localStorage.setItem('nmd_user', currentUser);
+                        idSet('user', currentUser);
                         if (d.token) {
                             authToken = d.token;
-                            localStorage.setItem('nmd_token', authToken);
+                            idSet('token', authToken);
                         }
-                        resetChatContext();
-                        loadChatsFromServer();
                         addMessage('success',
                             `User \`${currentUser}\` ${d.created ? 'created' : 'already existed'} ` +
-                            `(user_id ${d.user_id}). Now chatting as \`${currentUser}\`.`,
+                            `(user_id ${d.user_id}). This tab now chats as \`${currentUser}\`; other tabs are unaffected.`,
                             'success');
                         if (d.token) {
-                            addMessage('warning',
-                                `🔑 SAVE THIS TOKEN NOW — shown once, never stored: ${d.token}`,
-                                'warning');
+                            showTokenCard(currentUser, d.token, {});
                         } else if (!d.created) {
                             addMessage('system',
                                 'No new token issued. If chat says "authentication required", ' +
-                                'paste your token: /token <paste-token>.',
+                                'paste your token: /token <paste-token> — or re-show the saved one with /mytoken.',
                                 'system');
                         }
                         refreshApiBadge();
                     })
                     .catch(err => addMessage('error', `Create failed: ${err.message}`, 'error'));
+            }
+
+            function showMyToken() {
+                const tok = authToken || idGet('token');
+                if (!tok) {
+                    addMessage('ai',
+                        'No token saved in this browser. New users get one at /create; ' +
+                        'otherwise paste it: /token <paste-token>.',
+                        'ai');
+                    return;
+                }
+                authToken = tok;
+                showTokenCard(currentUser || '(saved user)', tok, { heading: '🔑 Saved API token for this browser —' });
             }
 
             function setToken(args) {
@@ -868,13 +976,14 @@ const COMMANDS = [{
                     const masked = authToken ? authToken.slice(0, 10) + '…' : '(none saved)';
                     addMessage('ai',
                         `Saved token for \`${currentUser || '(no user)'}\`: ${masked}\n` +
-                        `Usage: /token <paste-token> — paste the token shown once at /create.`,
+                        `Usage: /token <paste-token> — paste the token shown once at /create. ` +
+                        `Run /mytoken to re-display the saved one with a Copy button.`,
                         'ai');
                     return;
                 }
                 authToken = tok;
-                try { localStorage.setItem('nmd_token', authToken); } catch (_) { /* storage unavailable */ }
-                addMessage('success', 'Token saved. Retrying as current user…', 'success');
+                idSet('token', authToken);
+                addMessage('success', 'Token saved for this tab (and as this browser\u2019s default). Retrying as current user…', 'success');
                 if (currentUser) { resetChatContext(); loadChatsFromServer(); }
             }
 
@@ -888,13 +997,13 @@ const COMMANDS = [{
                 }
                 if (tok) {
                     authToken = tok;
-                    try { localStorage.setItem('nmd_token', authToken); } catch (_) { /* storage unavailable */ }
+                    idSet('token', authToken);
                 }
                 // NOTE: handleCommand() already echoed input — do not echo again.
                 apiPost('/user/setup', { username: name })
                     .then(() => {
                         currentUser = name;
-                        localStorage.setItem('nmd_user', currentUser);
+                        idSet('user', currentUser);
                         resetChatContext();
                         loadChatsFromServer();
                         let msg = `Now chatting as existing user \`${currentUser}\`.`;
