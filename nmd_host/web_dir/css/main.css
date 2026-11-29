@@ -892,3 +892,46 @@
         .chat-history-del:hover {
             color: var(--red);
         }
+
+        /* Token card (sticky API-token panel): high-contrast, selectable. */
+        .token-card {
+            border: 1px solid var(--warning, #d29922);
+            border-radius: 8px;
+            padding: 10px 12px;
+            margin: 8px 0;
+        }
+        .token-card-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+            margin-top: 6px;
+        }
+        .token-card .token-value {
+            color: #ffffff;
+            background: rgba(0, 0, 0, 0.45);
+            border: 1px solid var(--warning, #d29922);
+            border-radius: 6px;
+            padding: 4px 8px;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            font-size: 13px;
+            user-select: all;
+            word-break: break-all;
+        }
+        .token-card button {
+            cursor: pointer;
+            border: 1px solid var(--accent, #58a6ff);
+            background: transparent;
+            color: var(--text-bright);
+            border-radius: 6px;
+            padding: 4px 10px;
+            font-size: 12px;
+        }
+        .token-card button:hover {
+            background: var(--accent, #58a6ff);
+            color: #ffffff;
+        }
+        .token-card-link {
+            color: var(--accent, #58a6ff);
+            font-size: 13px;
+        }

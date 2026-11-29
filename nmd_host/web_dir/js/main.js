@@ -906,13 +906,15 @@ const COMMANDS = [{
                     }
                 };
                 row.appendChild(copyBtn);
-                const cont = document.createElement('a');
-                cont.textContent = 'Continue as ' + username + ' in a new tab →';
-                cont.href = window.location.pathname;
-                cont.target = '_blank';
-                cont.rel = 'noopener';
-                cont.className = 'token-card-link';
-                row.appendChild(cont);
+                if (opts.newTabLink !== false) {
+                    const cont = document.createElement('a');
+                    cont.textContent = 'Continue as ' + username + ' in a new tab →';
+                    cont.href = window.location.pathname;
+                    cont.target = '_blank';
+                    cont.rel = 'noopener';
+                    cont.className = 'token-card-link';
+                    row.appendChild(cont);
+                }
                 const dismiss = document.createElement('button');
                 dismiss.textContent = 'Dismiss';
                 dismiss.onclick = () => { card.remove(); };
@@ -967,7 +969,7 @@ const COMMANDS = [{
                     return;
                 }
                 authToken = tok;
-                showTokenCard(currentUser || '(saved user)', tok, { heading: '🔑 Saved API token for this browser —' });
+                showTokenCard(currentUser || '(saved user)', tok, { heading: '🔑 Saved API token for this browser —', newTabLink: false });
             }
 
             function setToken(args) {
